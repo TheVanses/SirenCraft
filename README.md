@@ -52,7 +52,7 @@
 
 **搜索。** 默认 2 层。根节点先用网络给所有合法技能粗排，取前 6 个往下展开，粗估不到当前最优 80% 的直接剪掉；每种成败、每种球色各走一支，到了下一层再用网络给全部候选技能估值，取最好的往回传。最后按“价值 − 用时 × 时间单价”选，胜率接近时走快的那条。
 
-**多档目标。** 收藏品和 HQ 不是非成即败。最高档的把握低于 80% 时，根节点改用各档收益的加权和做估值，由搜索自己决定是继续冲还是稳稳拿下一档。必要品质的配方没有退路，只优化达标概率。
+**多档目标。** 收藏品和 HQ 不是非成即败。最高档的把握低于 40% 时，根节点改用各档收益的加权和做估值，由搜索自己决定是继续冲还是稳稳拿下一档。必要品质的配方没有退路，只优化达标概率。
 
 **训练。** 自我对弈加近似值迭代。ε-贪心走子，路过的每个后状态都对全部技能和球色做一次完整的一步 Bellman 备份，再用 TD(λ) 把后面的结果往回传；样本进 300 万条的回放池，Adam 优化，达标概率用交叉熵，用时用平方误差。1.3 万多个配方按参数归并成 772 道题，每局随机抽等级、三维、专家身份和掌握是否习得，并扰动难度、耐久和球色概率，免得网络背题。还有一部分局从随机的中盘局面开始，补上正常对局很少走到的状态。整个过程只用 CPU。
 
@@ -124,9 +124,9 @@ python desktop/pack.py release
 
 ## 还不行的地方
 
-- 90 级以上普通配方出高品质的概率，实机记录是 12% 左右（587 次里 72 次），样本还不大，而且只来自一台电脑。求解仍按 18% 算，实测这样在 12% 下满分率更高；网页的操练台和模拟按 12% 抽。
+- 90 级以上普通配方出高品质的概率，实机记录是 12% 左右（587 次里 72 次），样本还不大，而且只来自一台电脑。求解仍按 18% 算，实测和按 12% 算差不多；网页的操练台和模拟按 12% 抽。
 - 必须有制作设施状态才能做的配方还不支持。
-- 只有国服数据。国际服要改插件的 SDK，数据也要重新导。
+- `main` 只做国服。国际服在 [gl](https://github.com/extrant/SirenCraft/tree/gl) 分支，要自己编译。
 
 ## 不进游戏也能玩
 
@@ -153,5 +153,7 @@ python -X utf8 -I tools/chart/charts.py --bench <评测集目录>
 ## 感谢
 
 [icexiv-craft](https://github.com/icexiv/icexiv-craft) 是我们一路追着打的对手，评测集也是它的作者做的。[Artisan](https://github.com/PunishXIV/Artisan)、[Craftimizer](https://github.com/WorkingRobot/Craftimizer)、[raphael-rs](https://github.com/KonaeAkira/raphael-rs) 和 [Teamcraft](https://github.com/ffxiv-teamcraft/simulator) 帮我们核对了规则，数据来自 [ffxiv-datamining-cn](https://github.com/thewakingsands/ffxiv-datamining-cn)。具体用了什么见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+
+国际服版本是 [KnightK9915](https://github.com/KnightK9915) 做起来的：国际服 SDK、从本地客户端导出数据，还有插件界面的简中、繁中、英、日、韩五种语言。
 
 代码用 MIT 许可。游戏数据和名称归 SQUARE ENIX 所有，本项目和它没有关系。
