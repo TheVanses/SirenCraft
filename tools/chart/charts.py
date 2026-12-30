@@ -89,8 +89,9 @@ class Data:
         for f in os.listdir(os.path.join(RESULTS, "bench")):
             if f.endswith(".json"):
                 self.local[f[:-5]] = {r["id"]: r for r in read(os.path.join(RESULTS, "bench", f))}
+        # 我们的两版成绩都用每题 1000 局的，开销用和 icexiv 同样跑法的那份
         for s in OURS:
-            for k, r in self.local[s].items():
+            for k, r in self.local[s + "-1000"].items():
                 self.cells[s, k] = ("supported", r["target_success_rate"] * 100)
         self.zones = []
         for k in self.keys:
@@ -100,10 +101,6 @@ class Data:
 
     def rates(self, solver, keys):
         return [self.cells[solver, k][1] for k in keys if self.cells[solver, k][0] == "supported"]
-
-    def hard(self, s, key="target_success_rate"):
-        """高难 19 题：我们的两版用每题 1000 局的，别家用公布的 50 局"""
-        return [self.local[s + "-1000"][k][key] * 100 for k in self.expert] if s in OURS else self.rates(s, self.expert)
 
     def name(self, s):
         return NAMES.get(s) or self.summary[s]["solver_label"]
@@ -152,7 +149,7 @@ def panorama(d):
                 rows.append(f'<rect x="{x(i)}" y="{y}" width="{w}" height="{h}" rx="1.5" fill="{fill}"/>')
                 if status == "broken":
                     rows.append(f'<text x="{x(i) + w / 2}" y="{y + 16}" fill="#ffb3b8" font-size="10" text-anchor="middle">B</text>')
-            n, a, e = len(d.rates(s, d.keys)), d.rates(s, d.keys), d.hard(s)
+            n, a, e = len(d.rates(s, d.keys)), d.rates(s, d.keys), d.rates(s, d.expert)
             c = "#fff" if us else "#c3c8d2"
             rows.append(f'<text x="1085" y="{y + h / 2 + 5}" fill="{c}" font-size="15" text-anchor="middle">{n}/56</text>')
             for values, need, p in ((a, 56, 1180), (e, 19, 1282)):
@@ -168,29 +165,28 @@ def panorama(d):
         y += 13
     legend = "".join(f'<rect x="{1040 + i * 34}" y="-16" width="34" height="11" fill="{heat(v)}"/><text x="{1057 + i * 34}" y="-22" fill="#9ba1ad" font-size="13" text-anchor="middle">{v}</text>' for i, v in enumerate((0, 25, 50, 75, 90, 95, 100)))
     legend += '<rect x="1300" y="-18" width="14" height="14" rx="2" fill="#6b1420"/><text x="1320" y="-6" fill="#9ba1ad" font-size="14">失效</text><rect x="1366" y="-18" width="14" height="14" rx="2" fill="#252831" stroke="#444a57"/><text x="1386" y="-6" fill="#9ba1ad" font-size="14">不支持</text><rect x="1446" y="-13" width="14" height="4" fill="#f0b43c"/><text x="1466" y="-6" fill="#9ba1ad" font-size="14">高难</text>'
-    a, e = mean(d.rates("sirencraft", d.keys)), mean(d.hard("sirencraft"))
-    page("全景", f"21 组求解器 × 56 道配方：SirenCraft1230 全部 {a:.1f}%，高难 {e:.1f}%", "一格一道配方，从 2.0 排到 7.55，颜色是达标率（%）。普通题每题 30 局，高难 50 局，球色和随机数各家相同",
+    a, e = mean(d.rates("sirencraft", d.keys)), mean(d.rates("sirencraft", d.expert))
+    page("全景", f"21 组求解器 × 56 道配方：SirenCraft1230 全部 {a:.1f}%，高难 {e:.1f}%", "一格一道配方，从 2.0 排到 7.55，颜色是达标率（%）。SirenCraft 两版每题 1000 局，别家普通题 30 局、高难 50 局",
          f'<svg width="1512" height="{y + 28}" viewBox="0 -34 1512 {y + 22}" overflow="visible">{legend}{"".join(rows)}</svg>',
-         ["SirenCraft1230 是现在的版本，1229 是 2026-12-29 的旧版，都在 Windows 上测，“高难 19 题”一列是每题 1000 局的成绩；其余 20 组是 craft-solver-bench 公布的成绩（Linux）。带 * 的只算它支持的题；内存受系统影响，跨系统只看量级。"], y + 240, 1600)
+         ["SirenCraft1230 是现在的版本，1229 是 2026-12-29 的旧版，都在 Windows 上测；其余 20 组是 craft-solver-bench 公布的成绩（Linux）。带 * 的只算它支持的题；内存受系统影响，跨系统只看量级。"], y + 240, 1600)
 
 
 def table(d):
     """头部求解器按版本分区"""
     solvers = OURS + GROUPS[0] + ["craftzero-192"]
     head = "".join(f'<th>{a}<small>{b}</small></th>' for a, b in ZONES) + '<th style="width:20px"></th><th style="width:92px">全部 56 题</th><th style="width:92px">高难 19 题</th>'
-    values = {s: [mean(d.rates(s, [k for k in d.keys if d.recipes[k]["zone"] == z])) for z in d.zones] + [mean(d.rates(s, d.keys)), mean(d.hard(s))] for s in solvers}
+    values = {s: [mean(d.rates(s, [k for k in d.keys if d.recipes[k]["zone"] == z])) for z in d.zones] + [mean(d.rates(s, d.keys)), mean(d.rates(s, d.expert))] for s in solvers}
     top = [max(round(values[s][i], 1) for s in solvers) for i in range(13)]
     body = ""
     for s in solvers:
         cells = [f'<td style="background:{heat(v)}" class="{"best" if round(v, 1) == top[i] else ""}">{pct(v)}</td>' for i, v in enumerate(values[s])]
         body += f'<tr class="{"us" if s == "sirencraft" else ""}"><th class=name><i style="background:{dot(s)}"></i>{d.name(s)}</th>{"".join(cells[:11])}<td></td>{"".join(cells[11:])}</tr>'
     css = "<style>table{border-spacing:4px}td{height:46px;border-radius:4px;font-size:17.5px;color:#e6f2ec}td.best{font-weight:800;color:#fff}td.best::after{content:'';display:block;width:16px;height:2px;background:#fff;margin:0 auto}.us td:not(:empty){box-shadow:0 0 0 1.5px #fff}</style>"
-    x, y = d.hard("sirencraft"), d.hard("icexiv-sh-det-50ms")
+    x, y = d.rates("sirencraft", d.expert), d.rates("icexiv-sh-det-50ms", d.expert)
     lo, hi = bootstrap([p - q for p, q in zip(x, y)])
-    page("分区", f"头部对比：高难 19 题 {mean(x):.1f}% 对 {mean(y):.1f}%", "按版本分区的达标率（%），普通题每题 30 局，高难 50 局。白线是每列最高的，一位小数相同算并列",
+    page("分区", f"头部对比：高难 19 题 {mean(x):.1f}% 对 {mean(y):.1f}%", "按版本分区的达标率（%），SirenCraft 两版每题 1000 局，别家普通题 30 局、高难 50 局。白线是每列最高的，一位小数相同算并列",
          f'{css}<table><tr><th class=name style="width:220px"></th>{head}</tr>{body}</table>',
-         [f"高难比 icexiv 最强档高 {mean(x) - mean(y):.1f} 个百分点，按配方配对重采样的 95% 区间 [{lo:+.1f}, {hi:+.1f}]。icexiv 和 CraftZero 是 craft-solver-bench 公布的成绩。1230 是现在的版本，1229 是 2026-12-29 的旧版。",
-          "最右一列，SirenCraft 两版是每题 1000 局的成绩，别家是 50 局；其他列都是 30 或 50 局，所以和左边分区的平均对不上。"], 710)
+         [f"高难比 icexiv 最强档高 {mean(x) - mean(y):.1f} 个百分点，按配方配对重采样的 95% 区间 [{lo:+.1f}, {hi:+.1f}]。icexiv 和 CraftZero 是 craft-solver-bench 公布的成绩。1230 是现在的版本，1229 是 2026-12-29 的旧版。"], 680)
     return mean(x) - mean(y), lo, hi
 
 
@@ -200,7 +196,7 @@ def rules(d):
     def pair(s, expert):
         keys = d.expert if expert else d.keys
         if s in OURS:
-            return (mean(d.hard(s)), mean(d.hard(s, "mean_utility"))) if expert else (mean(d.rates(s, keys)), mean([d.local[s][k]["mean_utility"] for k in keys]) * 100)
+            return mean(d.rates(s, keys)), mean([d.local[s + "-1000"][k]["mean_utility"] for k in keys]) * 100
         r = d.summary[s]
         return mean(d.rates(s, keys)), float(r["expert_utility_pct" if expert else "mean_utility_pct"])
     rows = OURS + sorted(solvers[len(OURS):], key=lambda s: -pair(s, False)[1])
@@ -228,17 +224,17 @@ def rules(d):
             out.append(f'<text x="{x0 + 528}" y="{y + 14}" fill="{"#fff" if us else "#c3c8d2"}" font-size="15.5" text-anchor="end" font-weight="{750 if us else 400}">{a:.1f} → {b:.1f}</text>')
         y += 50
     page("规则得分", f"按游戏规则算分：SirenCraft1230 全部 {pair('sirencraft', False)[1]:.1f}，高难 {pair('sirencraft', True)[1]:.1f}", "空心圆是达标率，实心圆是得分（%）。能出 HQ 的按 HQ 概率算，收藏品和宇宙探索按档位算，有必要品质的差一点也是 0 分。横轴只画 84 分以上",
-         f'<svg width="1312" height="{y + 40}" overflow="visible">{"".join(out)}</svg>', ["普通题每题 30 局，高难 50 局；右边一栏 SirenCraft 两版是每题 1000 局。得分由 craft-solver-bench 的评测器计算，其他求解器是它公布的成绩。"], y + 235)
+         f'<svg width="1312" height="{y + 40}" overflow="visible">{"".join(out)}</svg>', ["SirenCraft 两版每题 1000 局，别家普通题 30 局、高难 50 局。得分由 craft-solver-bench 的评测器计算，其他求解器是它公布的成绩。"], y + 235)
 
 
 def cost(d):
     """高难达标率对内存、CPU、步数，只画高分的一块"""
     points, low = [], 90
     for s in OURS + GROUPS[0] + ["craftzero-192", "artisan-expert", "craftimizer-step-50ms", "raphael-optimal"]:
-        rate = d.hard(s)
+        rate = d.rates(s, d.expert)
         if s in d.local:
             r = [d.local[s][k] for k in d.expert]
-            m, cpu, steps = max(x["peak_rss_mib"] for x in d.local[s].values()), mean([x["cpu_core_ms_per_recipe"] / x["episodes_run"] for x in r]), mean([x["mean_steps"] for x in r])
+            m, cpu, steps = max(x["peak_rss_mib"] for x in d.local[s].values()), mean([x["cpu_core_ms_per_recipe"] / x["episodes_run"] for x in r]), mean([d.local[s + "-1000" if s in OURS else s][k]["mean_steps"] for k in d.expert])
         else:
             r = d.summary[s]
             m, cpu, steps = float(r["peak_rss_mib_max"]), float(r["expert_cpu_per_episode_ms"]), float(r["expert_mean_steps"])

@@ -13,26 +13,20 @@
 
 ## 成绩
 
-题目和裁判都用 icexiv 的模拟评测 [craft-solver-bench](https://github.com/icexiv/craft-solver-bench)：56 道配方，从 2.0 到 7.55，19 道是高难。每家遇到的球色和随机数完全一样。普通题每题 30 局，高难每题 50 局，和作者公布成绩时一样；只有 SirenCraft 两版的高难分用的是每题 1000 局的：
+题目和裁判都用 icexiv 的模拟评测 [craft-solver-bench](https://github.com/icexiv/craft-solver-bench)：56 道配方，从 2.0 到 7.55，19 道是高难。SirenCraft 两版每题打了 1000 局，icexiv 是作者公布的局数，普通题 30 局、高难 50 局：
 
-| | 全部 56 题 | 高难 19 题 | 高难每步思考 |
-|---|---|---|---|
-| **SirenCraft1230**（现在的版本） | **99.0%** | **97.8%**（1000 局） | 1 毫秒 |
-| SirenCraft1229（2026-12-29 的旧版） | 98.3% | 97.4%（1000 局） | 1 毫秒 |
-| icexiv 最强档，作者公布 | 98.0% | 95.8% | |
-| icexiv 最强档，在我们机器上重跑 | 97.8% | 95.4% | 43 毫秒 |
+| | 每题局数 | 全部 56 题 | 高难 19 题 | 高难每步思考 |
+|---|---|---|---|---|
+| **SirenCraft1230**（现在的版本） | 1000 | **98.7%** | **97.8%** | 1 毫秒 |
+| SirenCraft1229（2026-12-29 的旧版） | 1000 | 97.9% | 97.4% | 1 毫秒 |
+| icexiv 最强档，作者公布 | 30～50 | 98.0% | 95.8% | |
+| icexiv 最强档，在我们机器上重跑 | 30～50 | 97.8% | 95.4% | 43 毫秒 |
 
 ![按版本分区](results/分区.png)
 
-高难比 icexiv 高 2 个百分点左右，主要赢在 6.x 莫雯水城那几道。全部 56 题高 1 个百分点，也主要是高难拉开的；普通题两家都在 99% 以上，算打平。
+高难比 icexiv 高 2 个百分点左右，主要赢在 6.x 莫雯水城那几道。全部 56 题高 0.7 个百分点，也是高难拉开的；普通题两家都是 99.1%，打平。
 
-一题 30 到 50 局，运气成分不小，所以我们自己又多打了几轮，这个更接近真实水平。照公布的 50 局算，高难是 1230 的 97.7% 对 1229 的 97.9%，差别在误差里：
-
-| | 每题局数 | 全部 56 题 | 高难 19 题 |
-|---|---|---|---|
-| **SirenCraft1230** | 1000 | **98.7%** | **97.8%** |
-| SirenCraft1229 | 1000 | 97.9% | 97.4% |
-| SirenCraft1230 | 200 | 98.7% | 97.8% |
+一题只打 30 到 50 局，运气成分不小。两版也照公布的局数跑过，球色和随机数跟别家完全一样：1230 是 99.0% / 高难 97.7%，1229 是 98.3% / 97.9%。高难看着像退步，打到 1000 局就反过来了，没有哪道题的退步超出误差。
 
 默认看 2 层。看 3 层也试过，每步从 1 毫秒变成 12 毫秒，每题 200 局只多 0.1 个百分点，不划算。
 
@@ -156,6 +150,7 @@ dotnet src/SirenCraft.Cli/bin/Release/net10.0/sirencraft.dll play 38253 --preset
 ```powershell
 dotnet build tools/bench -c Release
 python -X utf8 -I tools/bench/run.py --bench <评测集目录> --runner <bench-runner.exe> --cmd "dotnet tools/bench/bin/Release/net10.0/sirencraft-bench.dll" --out results/bench/sirencraft.json
+python -X utf8 -I tools/bench/run.py --bench <评测集目录> --runner <bench-runner.exe> --cmd "dotnet tools/bench/bin/Release/net10.0/sirencraft-bench.dll" --out results/bench/sirencraft-1000.json --episodes-normal 1000 --episodes-expert 1000
 python -X utf8 -I tools/chart/charts.py --bench <评测集目录>
 ```
 
