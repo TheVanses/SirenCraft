@@ -18,7 +18,8 @@ public sealed record MacroPlan(CraftAction[] Actions, CraftState End, int Worst,
 /// <param name="Seen">到现在一共估过多少个局面</param>
 /// <param name="Failed">试过、没做到的最低品质；0 是还没有</param>
 /// <param name="Best">手上最好的一条</param>
-public sealed record MacroProgress(int Round, int Goal, int Step, int Width, long Seen, int Failed, MacroPlan? Best);
+/// <param name="Most">这一轮最多几步</param>
+public sealed record MacroProgress(int Round, int Goal, int Step, int Width, long Seen, int Failed, MacroPlan? Best, int Most);
 
 /// <summary>
 /// 算宏。宏看不到球色，所以只走必定成功的技能，按通常球色推演，不指望高品质。
@@ -30,7 +31,10 @@ public sealed class MacroSolver(Planner planner, CraftSpec spec, CraftState? sta
     private readonly CraftState _start = start ?? Simulator.Initial(spec);
     private readonly bool _black = !spec.Expert && spec.ConditionOdds[(int)Condition.Excellent] > 0;
     private long _seen;
-    private int _round, _failed;
+    private int _round, _failed, _most;
+    /// <summary>找更少的步数时，每个技能都算一样久，排序和取舍就都看步数。</summary>
+    private bool _steps;
+    private float Cost(CraftAction a) => _steps ? 2.5f : ActionInfo.Of(a).Seconds;
     private MacroPlan? _best;
     private Action<MacroProgress>? _report;
     private long _last;
@@ -89,7 +93,7 @@ public sealed class MacroSolver(Planner planner, CraftSpec spec, CraftState? sta
     {
         var richest = floor != null;
         var least = floor ?? goal;
-        _round++;
+        _round++; _most = most;
         var s = spec.With(goal: goal);
         var track = guard && _black;
         var levels = new List<Node[]> { new[] { new Node(_start, new(_start.Quality, Low.Never, Low.Never), -1, CraftAction.None, 0, 0) } };
@@ -113,14 +117,14 @@ public sealed class MacroSolver(Planner planner, CraftSpec spec, CraftState? sta
                     {
                         if (!Certain(s, st, a) || st.Progress + Simulator.ProgressGain(s, st, a) < s.MaxProgress || st.FinalAppraisal > 0) continue;
                         var quality = Math.Min(s.MaxQuality, track ? level[i].Low.After(s, st, a).Min : st.Quality + Simulator.QualityGain(s, st, a));
-                        var time = level[i].Seconds + ActionInfo.Of(a).Seconds;
+                        var time = level[i].Seconds + Cost(a);
                         if (best is not { } b || quality > b.Quality || quality == b.Quality && time < b.Seconds) best = (levels.Count - 1, i, a, quality, time);
                     }
                 for (var k = 0; k < n; k++)
                 {
                     var a = list[k];
                     if (!Certain(s, st, a)) continue;
-                    var seconds = level[i].Seconds + ActionInfo.Of(a).Seconds;
+                    var seconds = level[i].Seconds + Cost(a);
                     if (!richest && best != null && seconds >= best.Value.Seconds) continue;
                     var to = Simulator.Apply(s, st, a, true, Condition.Normal);
                     var low = level[i].Low;
@@ -156,7 +160,7 @@ public sealed class MacroSolver(Planner planner, CraftSpec spec, CraftState? sta
     {
         if (_report == null || !always && Stopwatch.GetElapsedTime(_last).TotalMilliseconds < 80) return;
         _last = Stopwatch.GetTimestamp();
-        _report(new(_round, goal, step, width, _seen, _failed, _best));
+        _report(new(_round, goal, step, width, _seen, _failed, _best, _most));
     }
 
     /// <summary>逐个试着删掉或换成更快的技能，仍然达标就留下。</summary>
@@ -187,6 +191,56 @@ public sealed class MacroSolver(Planner planner, CraftSpec spec, CraftState? sta
             plan = p;
             return true;
         }
+    }
+
+    /// <summary>删掉任意一步，再把另一步换成别的技能，品质不低于 <paramref name="least"/> 就算找到。</summary>
+    private MacroPlan? Squeeze(MacroPlan plan, int least)
+    {
+        MacroPlan? best = null;
+        _round++; _most = plan.Actions.Length - 1;
+        Tell(least, 0, 0, true);
+        for (var i = 0; i < plan.Actions.Length; i++)
+        {
+            var less = plan.Actions.Where((_, k) => k != i).ToArray();
+            Try(less);
+            for (var j = 0; j < less.Length; j++)
+            {
+                var old = less[j];
+                foreach (ref readonly var a in ActionInfo.All) { less[j] = a.Action; Try(less); }
+                less[j] = old;
+            }
+        }
+        return best;
+
+        void Try(CraftAction[] x)
+        {
+            if (Run(x) is { } p && p.End.Progress >= spec.MaxProgress && Counts(p) >= least && (best == null || Counts(p) > Counts(best))) best = p;
+        }
+    }
+
+    /// <summary>
+    /// 从手上这条往更少的步数找，品质不能比它低（防黑球时比的是保底）。找到一条就以它为准接着找，
+    /// 直到放宽四倍也找不到。返回最短的一条；一条更短的都没有就返回 null。
+    /// </summary>
+    public MacroPlan? Shorten(IReadOnlyList<CraftAction> from, int width = 400, Action<MacroProgress>? progress = null)
+    {
+        _report = progress;
+        if (Run(from) is not { } now || now.End.Progress < spec.MaxProgress) return null;
+        var least = Counts(now);
+        _best = now;
+        // 目标定得略高时网络会走另一种节奏，两种都试
+        int[] goals = [.. new[] { least, Math.Min(spec.MaxQuality, least + spec.MaxQuality / 40) }.Distinct()];
+        _steps = true;
+        // 先在手上这条上小改，改不动了再重新搜
+        while (Squeeze(_best, least) is { } small) { _best = small; Tell(Counts(small), small.Actions.Length, 0, true); }
+        for (var wide = width; wide <= width * 4;)
+        {
+            var hit = goals.Select(g => Reach(g, wide, _best.Actions.Length - 1, least)).FirstOrDefault(p => p != null && p.Actions.Length < _best.Actions.Length && Counts(p) >= least);
+            if (hit == null) { wide *= 4; continue; }
+            _best = hit;
+            Tell(Counts(hit), hit.Actions.Length, 0, true);
+        }
+        return ReferenceEquals(_best, now) ? null : _best;
     }
 
     /// <summary>
