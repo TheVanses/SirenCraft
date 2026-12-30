@@ -159,6 +159,9 @@ write("recipes.tsv", "id name item job number rlvl max_adjust_level difficulty_f
       "mission mission_action mission_charges ingredients patch "
       "required_item required_status mission_seconds tier2_worth tier1_worth".split(), out)
 print(dict(stat))
+# 能放 HQ 的素材的名字，界面上提示该放哪几个 HQ 时用
+hq_items = sorted({int(x.split(":")[0]) for r in out for x in r[25].split(";") if x and x.endswith(":1")})
+write("items.tsv", ["id", "name"], [[i, name_of(i)] for i in hq_items])
 
 # ---- 食物、药品 ----
 _, ia = load("ItemAction"); ia = {int(r[0]): r for r in ia}

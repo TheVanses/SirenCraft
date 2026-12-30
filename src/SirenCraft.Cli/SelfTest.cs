@@ -17,7 +17,7 @@ static class SelfTest
     /// <param name="only">只跑这一组，不填就全跑</param>
     public static int Run(GameData data, string? only = null)
     {
-        foreach (var (name, test) in new (string, Action)[] { ("Tables", () => Tables(data)), ("Presets", () => Presets(data)), ("Rules", () => Rules()), ("AllRecipes", () => AllRecipes(data)), ("Fuzz", () => Fuzz(data)), ("Tracker", () => Tracker(data)), ("Service", () => Service(data)), ("Live", () => Live(data)), ("Mission", () => Mission(data)), ("Sharing", () => Sharing(data)), ("Hurried", () => Hurried(data)), ("Auto", () => Auto(data)), ("Records", () => Records(data)) })
+        foreach (var (name, test) in new (string, Action)[] { ("Tables", () => Tables(data)), ("Presets", () => Presets(data)), ("Rules", () => Rules()), ("AllRecipes", () => AllRecipes(data)), ("Fuzz", () => Fuzz(data)), ("Tracker", () => Tracker(data)), ("Service", () => Service(data)), ("Live", () => Live(data)), ("Mission", () => Mission(data)), ("Sharing", () => Sharing(data)), ("Hurried", () => Hurried(data)), ("Auto", () => Auto(data)), ("Records", () => Records(data)), ("Materials", () => Materials(data)) })
             if (only == null || name.Equals(only, StringComparison.OrdinalIgnoreCase)) test();
         Check("有东西可测", _passed > 0, only == null ? "" : $"没有叫 {only} 的一组");
         Console.WriteLine($"自检：通过 {_passed}，失败 {_failed}");
@@ -606,6 +606,49 @@ static class SelfTest
         Equal("最终确认", (st.Progress, (int)st.FinalAppraisal), (9999, 0));
         st = Simulator.Initial(s) with { Durability = 10, Manipulation = 3 };
         Equal("掌握救不了耐久归零", Simulator.Outcome(s, Simulator.Apply(s, st, CraftAction.BasicTouch, true, Condition.Normal)), CraftOutcome.Broken);
+    }
+
+    /// <summary>最少放几个 HQ 素材：和逐个枚举的结果一样，少放一个就不够。</summary>
+    private static void Materials(GameData data)
+    {
+        var rng = new Rng(20261230);
+        int seen = 0, short_ = 0, wrong = 0, loose = 0, none = 0;
+        foreach (var r in data.Recipes.Values)
+        {
+            var g = r.Ingredients;
+            var max = (int)((long)data.LevelRow(r, 100).Quality * r.QualityFactor / 100);
+            var full = CraftFactory.InitialQuality(r, max, [.. g.Select(x => x.Amount)]);
+            if (full == 0) { if (CraftFactory.FewestHq(r, max, 1) != null) none++; continue; }
+            if (CraftFactory.FewestHq(r, max, full + 1) != null) none++;
+            long combos = 1;
+            foreach (var x in g) if (x.CanBeHq) combos *= x.Amount + 1;
+            foreach (var need in new[] { 1, full, 1 + (int)(rng.NextDouble() * full), 1 + (int)(rng.NextDouble() * full) })
+            {
+                seen++;
+                if (CraftFactory.FewestHq(r, max, need) is not { } plan || CraftFactory.InitialQuality(r, max, plan) < need) { short_++; continue; }
+                for (var i = 0; i < g.Length; i++)
+                {
+                    if (plan[i] == 0) continue;
+                    var less = (int[])plan.Clone(); less[i]--;
+                    if (CraftFactory.InitialQuality(r, max, less) >= need) { loose++; break; }
+                }
+                if (combos > 20000) continue;
+                // 逐个枚举：个数最少，个数相同时初期品质最低
+                var best = (Count: int.MaxValue, Quality: int.MaxValue);
+                var now = new int[g.Length];
+                for (long k = 0; k < combos; k++)
+                {
+                    var q = CraftFactory.InitialQuality(r, max, now);
+                    if (q >= need && (now.Sum(), q).CompareTo(best) < 0) best = (now.Sum(), q);
+                    for (var i = 0; i < g.Length; i++) { if (!g[i].CanBeHq) continue; if (++now[i] <= g[i].Amount) break; now[i] = 0; }
+                }
+                if (best != (plan.Sum(), CraftFactory.InitialQuality(r, max, plan))) wrong++;
+            }
+        }
+        Check($"最少 HQ 素材 {seen} 组都够用", short_ == 0, $"不够 {short_}");
+        Check("最少 HQ 素材：少放一个就不够", loose == 0, $"还能少放 {loose}");
+        Check("最少 HQ 素材：和逐个枚举一致", wrong == 0, $"不一致 {wrong}");
+        Check("最少 HQ 素材：凑不够时不给", none == 0, $"给了 {none}");
     }
 
     /// <summary>每个配方在几种等级、每套配装下都能建立，数值合理。</summary>
