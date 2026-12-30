@@ -29,6 +29,11 @@ public sealed class Curriculum
     public double Altered = 0.35;
     /// <summary>高难占多少局：题少但难，值得多练</summary>
     public double ExpertShare = 0.5;
+    /// <summary>有多少局不许用某些技能</summary>
+    public double BanShare = 0.3;
+    /// <summary>各技能在多少比例的局里用得上，由训练时的对局统计；越常用的越常禁，因为少了它打法变得最多</summary>
+    public double[] Usage = [.. Enumerable.Repeat(0.5, ActionInfo.All.Length + 1)];
+    private const double RarelyUsed = 0.1;
     private readonly int _experts;
 
     public Curriculum(GameData data, int level, IReadOnlySet<int> heldOutFlags, bool normal = true)
@@ -99,6 +104,26 @@ public sealed class Curriculum
         return raw ? s : s.With(goal: s.Goal(r));
     }
 
+    /// <summary>挑几个技能不许用：四次里有一次是全部靠运气的技能（界面上有这个按钮），其余随机 1～3 个。</summary>
+    public ulong Ban(CraftSpec s, ref Rng rng)
+    {
+        ulong banned = 0;
+        if (rng.Next(4) == 0)
+        {
+            foreach (ref readonly var a in ActionInfo.All) if (a.SuccessPercent < 100) banned |= 1UL << (int)a.Action;
+            return banned;
+        }
+        Span<double> w = stackalloc double[Usage.Length];
+        for (var i = 0; i < w.Length; i++) w[i] = s.Knows((CraftAction)i) ? RarelyUsed + Usage[i] : 0;
+        for (var n = 1 + rng.Next(3); n > 0; n--)
+        {
+            var i = Pick(w, rng.NextDouble());
+            banned |= 1UL << i;
+            w[i] = 0;
+        }
+        return banned;
+    }
+
     /// <summary>出一题。</summary>
     public CraftSpec Draw(ref Rng rng)
     {
@@ -156,7 +181,8 @@ public sealed class Curriculum
         var sum = 0.0;
         for (var i = 0; i < odds.Length; i++) sum += jittered[i] = odds[i] * (0.75 + 0.5 * rng.NextDouble());
         for (var i = 0; i < odds.Length; i++) jittered[i] /= sum;
-        return s.With(jittered, goal: goal, maxProgress: progress, maxQuality: quality, maxDurability: durability, miracles: miracles, steadyHands: steady);
+        var made = s.With(jittered, goal: goal, maxProgress: progress, maxQuality: quality, maxDurability: durability, miracles: miracles, steadyHands: steady);
+        return rng.NextDouble() < BanShare ? made.With(banned: Ban(made, ref rng)) : made;
     }
 
     public static int Pick(ReadOnlySpan<double> weights, double roll)

@@ -17,7 +17,7 @@ static class SelfTest
     /// <param name="only">只跑这一组，不填就全跑</param>
     public static int Run(GameData data, string? only = null)
     {
-        foreach (var (name, test) in new (string, Action)[] { ("Tables", () => Tables(data)), ("Presets", () => Presets(data)), ("Rules", () => Rules()), ("AllRecipes", () => AllRecipes(data)), ("Fuzz", () => Fuzz(data)), ("Tracker", () => Tracker(data)), ("Service", () => Service(data)), ("Live", () => Live(data)), ("Mission", () => Mission(data)), ("Sharing", () => Sharing(data)), ("Hurried", () => Hurried(data)), ("Auto", () => Auto(data)), ("Records", () => Records(data)), ("Materials", () => Materials(data)) })
+        foreach (var (name, test) in new (string, Action)[] { ("Tables", () => Tables(data)), ("Presets", () => Presets(data)), ("Rules", () => Rules()), ("AllRecipes", () => AllRecipes(data)), ("Fuzz", () => Fuzz(data)), ("Known", () => Known(data)), ("LastMiracle", () => LastMiracle(data)), ("Tracker", () => Tracker(data)), ("Service", () => Service(data)), ("Live", () => Live(data)), ("Mission", () => Mission(data)), ("Sharing", () => Sharing(data)), ("Hurried", () => Hurried(data)), ("Auto", () => Auto(data)), ("Records", () => Records(data)), ("Materials", () => Materials(data)) })
             if (only == null || name.Equals(only, StringComparison.OrdinalIgnoreCase)) test();
         Check("有东西可测", _passed > 0, only == null ? "" : $"没有叫 {only} 的一组");
         Console.WriteLine($"自检：通过 {_passed}，失败 {_failed}");
@@ -66,6 +66,51 @@ static class SelfTest
         Check("品质差 1 也认得出", rounded > 0 && misread == 0, $"{misread}/{rounded} 步认不出");
         Check("还原看不到的状态", hidden == 0, $"{hidden}/{steps} 步还原错");
         Console.WriteLine($"按键识别：{steps} 步，认不出 {unknown}，按提示还原错 {hidden}；完全不给提示时隐藏状态有出入 {100.0 * blind / steps:0.00}%");
+    }
+
+    /// <summary>奇迹之材快到时间时用设计变动，又抽到同样的球色：看不出变化，但不能当成又用了一次奇迹之材。</summary>
+    private static void LastMiracle(GameData data)
+    {
+        var who = new SolveRequest { Recipe = 38219, Craftsmanship = 5700, Control = 5600, Cp = 650, Specialist = true };
+        var service = SolveService.Load(data.Directory);
+        var s = service.Prepare(who).Spec;
+        var (live, st, time) = (new LiveCraft(service, background: false), Simulator.Initial(s), 1000L);
+        void See(bool busy, int frames) { for (var i = 0; i < frames; i++) live.Update(new(who, CraftTracker.Visible(st) with { MaterialMiracleMs = st.MaterialMiracleMs }, (s.MaxProgress, s.MaxQuality, s.MaxDurability), busy, 6, true, null, time += 16)); }
+        void Use(CraftAction a) { See(true, 5); st = Simulator.Apply(s, st, a, true, st.Condition); See(false, 60); }
+        See(false, 5);
+        Use(CraftAction.MaterialMiracle);
+        while (st.MaterialMiracleMs > 5000) Use(CraftAction.Observe);
+        Use(CraftAction.CarefulObservation);
+        Check("奇迹之材快结束时的设计变动", st is { MaterialMiracleMs: > 0, MaterialMiracleLeft: 1 } && live.State == st, $"实际 {st} 剩 {st.MaterialMiracleLeft} 次，以为 {live.State} 剩 {live.State.MaterialMiracleLeft} 次");
+    }
+
+    /// <summary>判断“这个人物有没有这个技能”的规则只能有一份说法：说用不了的，模拟器在任何局面都要拒绝。</summary>
+    private static void Known(GameData data)
+    {
+        var rng = new Rng(20261230);
+        var recipes = data.Recipes.Values.Where(r => r.RequiredStatus == 0).ToArray();
+        int steps = 0, wrong = 0;
+        var used = new HashSet<CraftAction>();
+        for (var i = 0; i < 6000; i++)
+        {
+            var r = recipes[rng.Next(recipes.Length)];
+            CraftSpec s;
+            try { s = CraftFactory.Create(data, r, new Crafter { Level = 1 + rng.Next(100), Gear = new(3000 + rng.Next(3000), 3000 + rng.Next(3000), 400 + rng.Next(400)), Specialist = rng.Next(2) == 0, ManipulationUnlocked = rng.Next(3) > 0 }); } catch (NotSupportedException) { continue; }
+            s = s.With(banned: rng.Next(3) == 0 ? 0 : 1UL << (1 + rng.Next(ActionInfo.All.Length)) | 1UL << (1 + rng.Next(ActionInfo.All.Length)), miracles: rng.Next(2), steadyHands: rng.Next(3));
+            var st = Simulator.Initial(s);
+            while (!Simulator.IsFinished(s, st) && st.Step < 40)
+            {
+                var usable = ActionInfo.All.ToArray().Where(a => Simulator.Check(s, st, a.Action) == ActionError.None).Select(a => a.Action).ToArray();
+                steps++;
+                wrong += usable.Count(a => !s.CanUse(a));
+                if (usable.Length == 0) break;
+                var a = usable[rng.Next(usable.Length)];
+                used.Add(a);
+                st = Simulator.Step(s, st, a, ref rng);
+            }
+        }
+        Check("用不了的技能不会放行", steps > 10000 && wrong == 0, $"{wrong} 次，共 {steps} 步");
+        Check("每个技能都测到了", used.Count == ActionInfo.All.Length, string.Join(" ", ActionInfo.All.ToArray().Where(a => !used.Contains(a.Action)).Select(a => a.Name)));
     }
 
     /// <summary>跨插件接口：JSON 进出、连续打完一次制作、出错时给出说明。</summary>
@@ -216,7 +261,7 @@ static class SelfTest
                 foreach (var step in x.Steps)
                 {
                     st = Simulator.Apply(s, st, step.Action, step.Success, step.Next);
-                    same &= (st.Progress, st.Quality, (int)st.Durability, (int)st.CP) == (step.Progress, step.Quality, step.Durability, step.Cp) && step.Chance is > 0 and <= 1;
+                    same &= (st.Progress, st.Quality, (int)st.Durability, (int)st.CP) == (step.Progress, step.Quality, step.Durability, step.Cp) && (step.Chance is > 0 and <= 1 || step.Chance == 0 && outcome != CraftOutcome.Completed); // 救不回来的局，把握就是 0
                 }
                 Check("记录·能重放", same && st.Quality == x.Quality, $"第 {i + 1} 局");
             }

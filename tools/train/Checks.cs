@@ -33,6 +33,25 @@ public static class Checks
         Console.WriteLine($"  存取：原样读回 {(same ? "一致" : "不一致！")}，缺一块输入 {(ok ? "正确补零" : "错误！")}");
     }
 
+    /// <summary>每个本来会用的技能，禁掉后恰好多点亮自己那一格，而且落在“禁用技能”这一块里。</summary>
+    public static void Bans(CraftSpec s)
+    {
+        s = s.With(miracles: 1, steadyHands: 1);
+        var block = Encoder.Layout.First(b => b.Name == "禁用技能");
+        HashSet<int> Lit(CraftSpec x) { var (i, w) = (new int[Encoder.MaxActive], new float[Encoder.MaxActive]); return [.. i[..Encoder.EncodeCraft(x, i, w)]]; }
+        var plain = Lit(s);
+        var seen = new HashSet<int>();
+        var wrong = 0;
+        foreach (var a in ActionInfo.All)
+        {
+            var more = Lit(s.With(banned: 1UL << (int)a.Action)).Except(plain).ToArray();
+            var expected = s.Knows(a.Action) && a.Action != CraftAction.Manipulation ? 1 : 0;
+            if (more.Length != expected || more.Any(i => i < block.Offset || i >= block.Offset + block.Size || !seen.Add(i))) wrong++;
+        }
+        var all = Lit(s.With(banned: ulong.MaxValue));
+        Console.WriteLine($"  禁用技能：{seen.Count} 个各有一格，错 {wrong}；全禁点亮 {all.Count} 格，最大编号 {all.Max()} / {Encoder.Size}");
+    }
+
     /// <summary>每个技能走一步，估出的用时必须正好是它自己的耗时加后续。</summary>
     public static void Time(CraftSpec s)
     {

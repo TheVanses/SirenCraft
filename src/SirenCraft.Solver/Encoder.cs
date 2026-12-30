@@ -47,7 +47,7 @@ public static class Encoder
 
     private static readonly Scale Quality, Progress, Durability, CP, Miracle, MaxDurability;
     private static readonly int InnerQuiet, StridesInnovation, WasteNot, Manipulation, Veneration, MuscleMemory, FinalAppraisal, Expedience, Perfection, Combos,
-        NextSturdy, NextGood, NextPoor, NextNormal, Observations, Heart, Quick, Finishers, MiracleLeft, SteadyLeft, SteadyHand, Odds, StrongGood, Unlocks;
+        NextSturdy, NextGood, NextPoor, NextNormal, Observations, Heart, Quick, Finishers, MiracleLeft, SteadyLeft, SteadyHand, Odds, StrongGood, Unlocks, Bans;
     /// <summary>技能解锁或效率提高的等级，取自技能表；人物等级每过一个就多点亮一格。</summary>
     private static readonly int[] UnlockLevels = [.. ActionInfo.All.ToArray().Select(a => (int)a.Level).Concat([31, 63, 82, 86, 94]).Where(l => l > 1).Distinct().Order()];
     /// <summary>这一级学会的技能全都设成了不用：当作还没学会，网络才不会指望它们。</summary>
@@ -82,11 +82,12 @@ public static class Encoder
         NextSturdy = Block("下一球色结实", 1); NextGood = Block("下一球色高品质", 1); NextPoor = Block("下一球色低品质", 1); NextNormal = Block("下一球色通常", 1); Observations = Block("设计变动", 4); Heart = Block("专心致志", 2); Quick = Block("快速改革", 1);
         Finishers = Block("一下做完", 3); MiracleLeft = Block("奇迹之材次数", MaxCharges + 1); SteadyLeft = Block("宇宙稳手次数", MaxCharges + 1); SteadyHand = Block("宇宙稳手", 6);
         Odds = Block("球色概率", 11); StrongGood = Block("高品质加强", 1); Unlocks = Block("等级", UnlockLevels.Length);
+        Bans = Block("禁用技能", ActionInfo.All.Length);
         Layout = [.. layout];
         Size = n;
     }
 
-    /// <summary>整局不变的输入：球色概率、最大耐久、主手、等级。每局只需算一次。</summary>
+    /// <summary>整局不变的输入：球色概率、最大耐久、主手、等级、禁用的技能。每局只需算一次。</summary>
     public static int EncodeCraft(CraftSpec s, Span<int> index, Span<float> weight)
     {
         var n = 0;
@@ -101,6 +102,10 @@ public static class Encoder
             if (s.Banned != 0 && Gone(s, UnlockLevels[i])) continue;
             index[n] = Unlocks + i; weight[n++] = 1;
         }
+        // 掌握已经由等级那一块表示：不用和没学会是一回事。本来就没有的技能，禁不禁都一样，不点亮
+        if (s.Banned != 0)
+            foreach (ref readonly var a in ActionInfo.All)
+                if (s.IsBanned(a.Action) && a.Action != CraftAction.Manipulation && s.Knows(a.Action)) { index[n] = Bans + (int)a.Action - 1; weight[n++] = 1; }
         return n;
     }
 

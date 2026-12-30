@@ -153,7 +153,7 @@ public sealed class LiveCraft(SolveService service, bool background = true)
             {
                 if (Simulator.Check(Spec, State, CraftAction.CarefulObservation) == ActionError.None)
                 {
-                    var after = Simulator.Apply(Spec, State, CraftAction.CarefulObservation, true, State.Condition);
+                    var after = Simulator.Apply(Spec, State, CraftAction.CarefulObservation, true, State.Condition) with { MaterialMiracleMs = now.State.MaterialMiracleMs }; // 看到的已经是用完之后的时间，不能再扣
                     Record(CraftAction.CarefulObservation, true, after);
                     State = after;
                     Think();

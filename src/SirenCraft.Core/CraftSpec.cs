@@ -29,6 +29,21 @@ public sealed class CraftSpec
     public ulong Banned { get; init; }
     public bool IsBanned(CraftAction a) => (Banned >> (int)a & 1) != 0;
 
+    /// <summary>这个人物做这个配方时，本来有没有这个技能可用；不管是不是设成了不用。</summary>
+    public bool Knows(CraftAction a)
+    {
+        ref readonly var i = ref ActionInfo.Of(a);
+        return a != CraftAction.None && Level >= i.Level && (Specialist || !i.Has(ActionTraits.Specialist)) && a switch
+        {
+            CraftAction.Manipulation => ManipulationUnlocked,
+            CraftAction.TrainedEye => TrainedEyeAllowed,
+            CraftAction.MaterialMiracle => MaterialMiracleCharges > 0,
+            CraftAction.SteadyHand => SteadyHandCharges > 0,
+            _ => true,
+        };
+    }
+    public bool CanUse(CraftAction a) => Knows(a) && !IsBanned(a);
+
     public RuleOptions Rules { get; init; } = RuleOptions.Default;
 
     /// <summary>

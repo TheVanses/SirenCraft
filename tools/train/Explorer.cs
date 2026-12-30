@@ -17,6 +17,8 @@ public sealed class Explorer(Curriculum curriculum)
     public double RandomStarts = 0.3;
     /// <summary>有多少局会出两题、只练胜负更难料的那题：稳赢和必输的局学不到多少</summary>
     public double Contested = 0.6;
+    /// <summary>不禁技能、从头开始的局：各技能用到过的局数，下标 0 是总局数</summary>
+    public readonly long[] Used = new long[ActionInfo.All.Length + 1];
 
     public (List<Sample> Samples, int Games) Generate(Planner planner, int samples, ulong seed)
     {
@@ -33,6 +35,7 @@ public sealed class Explorer(Curriculum curriculum)
             var st = random ? RandomState(s, ref rng) : Simulator.Initial(s);
             path.Clear();
             var greedy = true;
+            var used = 1UL;
             if (random)
             {
                 var a = st;
@@ -44,6 +47,7 @@ public sealed class Explorer(Curriculum curriculum)
                 var best = planner.Best(s, st);
                 var action = best.Action;
                 greedy = true;
+                used |= 1UL << (int)action;
                 if (rng.NextDouble() < Epsilon) { action = Explore(planner, s, st, best, ref rng); greedy = action == best.Action; }
                 var success = rng.NextDouble() < Simulator.SuccessRate(st, action);
                 if (Planner.KeepsCondition(s, action))
@@ -58,6 +62,9 @@ public sealed class Explorer(Curriculum curriculum)
                 st = after;
                 if (!Simulator.IsFinished(s, st)) st.Condition = Draw(s, after, ref rng);
             }
+
+            if (!random && s.Banned == 0)
+                for (var i = 0; i < Used.Length; i++) if ((used >> i & 1) != 0) Interlocked.Increment(ref Used[i]);
 
             // 从后往前：目标 = 展开一层的估值 + λ ×（后续目标 − 后续估值），中途换过动作就不往前传
             // 拖到步数上限还没结束的按失败算
@@ -98,26 +105,29 @@ public sealed class Explorer(Curriculum curriculum)
     private static CraftState RandomState(CraftSpec s, ref Rng r)
     {
         double u = r.NextDouble(), v = r.NextDouble();
-        double Can(CraftAction a, double chance) => s.Level >= ActionInfo.Of(a).Level ? chance : 0; // 还没学会的技能不会留下效果
+        double Can(CraftAction a, double chance) => s.CanUse(a) ? chance : 0; // 用不了的技能不会留下效果
         byte Buff(ref Rng r, double chance, int max) => (byte)(r.NextDouble() < chance ? 1 + r.Next(max) : 0);
         var st = new CraftState
         {
             Step = 2, Progress = s.MaxProgress - Math.Max(1, (int)(u * u * s.MaxProgress)),
             Quality = r.Next(8) == 0 ? s.MinimumQuality : Math.Max(0, s.MinimumQuality - 1 - (int)(v * Math.Sqrt(v) * s.MinimumQuality)),
             Durability = (short)(5 * (1 + r.Next(s.MaxDurability / 5))), CP = (short)(r.NextDouble() * s.MaxCP),
-            InnerQuiet = (byte)(r.Next(2) == 0 ? 10 : r.Next(11)), WasteNot = Buff(ref r, Can(CraftAction.WasteNot, 0.2), 10), Manipulation = Buff(ref r, Can(CraftAction.Manipulation, 0.35), 10), GreatStrides = Buff(ref r, Can(CraftAction.GreatStrides, 0.2), 5),
-            Innovation = Buff(ref r, Can(CraftAction.Innovation, 0.35), 6), Veneration = Buff(ref r, Can(CraftAction.Veneration, 0.15), 6), MuscleMemory = Buff(ref r, Can(CraftAction.MuscleMemory, 0.03), 7), Expedience = Buff(ref r, Can(CraftAction.DaringTouch, 0.08), 1),
-            TrainedPerfectionReady = s.Level >= ActionInfo.Of(CraftAction.TrainedPerfection).Level && r.Next(3) == 0, Combo = r.Next(6) == 0 ? (Combo)(1 + r.Next(3)) : Combo.None, MaterialMiracleLeft = (byte)r.Next(s.MaterialMiracleCharges + 1), SteadyHandLeft = (byte)r.Next(s.SteadyHandCharges + 1),
+            InnerQuiet = (byte)(r.Next(2) == 0 ? 10 : r.Next(11)), WasteNot = Buff(ref r, Math.Max(Can(CraftAction.WasteNot, 0.2), Can(CraftAction.WasteNot2, 0.2)), 10), Manipulation = Buff(ref r, Can(CraftAction.Manipulation, 0.35), 10), GreatStrides = Buff(ref r, Can(CraftAction.GreatStrides, 0.2), 5),
+            Innovation = Buff(ref r, Math.Max(Can(CraftAction.Innovation, 0.35), Can(CraftAction.QuickInnovation, 0.1)), 6), Veneration = Buff(ref r, Can(CraftAction.Veneration, 0.15), 6), MuscleMemory = Buff(ref r, Can(CraftAction.MuscleMemory, 0.03), 7), Expedience = Buff(ref r, Can(CraftAction.DaringTouch, 0.08), 1),
+            TrainedPerfectionReady = s.CanUse(CraftAction.TrainedPerfection) && r.Next(3) == 0, Combo = r.Next(6) == 0 ? (Combo)(1 + r.Next(3)) : Combo.None, MaterialMiracleLeft = (byte)(s.CanUse(CraftAction.MaterialMiracle) ? r.Next(s.MaterialMiracleCharges + 1) : 0), SteadyHandLeft = (byte)(s.CanUse(CraftAction.SteadyHand) ? r.Next(s.SteadyHandCharges + 1) : 0),
         };
         if (r.Next(9) == 0 && s.ConditionOdds[(int)Condition.Robust] > 0) st.Condition = Condition.Sturdy;
         else if (!s.Expert && r.Next(4) == 0) st.Condition = r.Next(6) == 0 ? Condition.Poor : Planner.CertainlyNormal;
         else if (r.Next(6) == 0 && s.ConditionOdds[(int)Condition.GoodOmen] > 0) st.Condition = Condition.Good;
-        if (st.MaterialMiracleLeft < s.MaterialMiracleCharges && r.Next(2) == 0) (st.MaterialMiracleMs, st.Condition) = (1250 * (1 + r.Next(36)), Condition.Normal);
-        if (st.SteadyHandLeft < s.SteadyHandCharges && r.Next(2) == 0) st.SteadyHand = (byte)(1 + r.Next(5));
-        st.TrainedPerfectionActive = s.Level >= ActionInfo.Of(CraftAction.TrainedPerfection).Level && !st.TrainedPerfectionReady && r.Next(8) == 0;
+        if (s.CanUse(CraftAction.MaterialMiracle) && st.MaterialMiracleLeft < s.MaterialMiracleCharges && r.Next(2) == 0) (st.MaterialMiracleMs, st.Condition) = (1250 * (1 + r.Next(36)), Condition.Normal);
+        if (s.CanUse(CraftAction.SteadyHand) && st.SteadyHandLeft < s.SteadyHandCharges && r.Next(2) == 0) st.SteadyHand = (byte)(1 + r.Next(5));
+        st.TrainedPerfectionActive = s.CanUse(CraftAction.TrainedPerfection) && !st.TrainedPerfectionReady && r.Next(8) == 0;
         if (s.Specialist)
         {
             st.CarefulObservationLeft = (byte)r.Next(4); st.HeartAndSoulReady = r.Next(2) == 0; st.QuickInnovationLeft = (byte)r.Next(2);
+            if (!s.CanUse(CraftAction.CarefulObservation)) st.CarefulObservationLeft = 0;
+            if (!s.CanUse(CraftAction.HeartAndSoul)) st.HeartAndSoulReady = false;
+            if (!s.CanUse(CraftAction.QuickInnovation)) st.QuickInnovationLeft = 0;
         }
         return st;
     }
