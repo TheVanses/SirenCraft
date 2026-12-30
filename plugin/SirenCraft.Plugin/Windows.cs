@@ -139,13 +139,20 @@ public sealed class SettingsWindow : Window
     private static readonly string[] Goals = ["自动：先冲最高，把握不够就退一档", "只冲最高", "不管品质，做完就行"];
     private static readonly string[] Uses = ["任何配方都用", "只在高难配方用", "不用"];
 
-    public SettingsWindow(Settings settings, CraftLog recorder, AutoPilot auto, ReviewWindow review, Action save) : base("SirenCraft 设置###SirenCraftSettings", ImGuiWindowFlags.AlwaysAutoResize) => (_settings, _recorder, _auto, _review, _save) = (settings, recorder, auto, review, save);
+    public SettingsWindow(Settings settings, CraftLog recorder, AutoPilot auto, ReviewWindow review, Action save) : base("SirenCraft 设置###SirenCraftSettings")
+    {
+        (_settings, _recorder, _auto, _review, _save) = (settings, recorder, auto, review, save);
+        (Size, SizeCondition) = (new(480, 560), ImGuiCond.FirstUseEver);
+    }
+
+    /// <summary>窗口可以拖大小，最高到屏幕高度；放不下的部分用滚动条看。</summary>
+    public override void PreDraw() => SizeConstraints = new() { MinimumSize = new(440, 240), MaximumSize = new(900, Math.Max(240, ImGui.GetMainViewport().WorkSize.Y / ImGuiHelpers.GlobalScale)) };
 
     public override void Draw()
     {
         AutoPress.Checkbox(_settings, _auto, _save);
         AutoPress.Interval(_settings, _save);
-        ImGui.TextDisabled("默认关闭，只提示下一步，由你来按。打开后会替你按技能，违反游戏条款，有封号风险。");
+        TuningPanel.Faint("默认关闭，只提示下一步，由你来按。打开后会替你按技能，违反游戏条款，有封号风险。");
         ImGui.Separator();
         Check("制作时显示提示窗口", _settings.ShowHint, v => _settings.ShowHint = v);
         Check("引擎面板：把握、变化、走势和着法", _settings.ShowEngine, v => _settings.ShowEngine = v);
@@ -157,13 +164,16 @@ public sealed class SettingsWindow : Window
         Check("能工巧匠图纸不够时提醒", _settings.WarnDelineations, v => _settings.WarnDelineations = v);
         ImGui.Separator();
         var goal = (int)_settings.Goal;
+        ImGui.SetNextItemWidth(235 * ImGuiHelpers.GlobalScale);
         if (ImGui.Combo("目标", ref goal, Goals, Goals.Length)) { _settings.Goal = (Aim)goal; _save(); }
         var use = (int)_settings.Specialist;
+        ImGui.SetNextItemWidth(235 * ImGuiHelpers.GlobalScale);
         if (ImGui.Combo("专家技能（消耗能工巧匠图纸）", ref use, Uses, Uses.Length)) { _settings.Specialist = (SpecialistUse)use; _save(); }
-        ImGui.TextDisabled("改动从下一次制作开始生效。");
+        TuningPanel.Draw(_settings, _save);
+        TuningPanel.Faint("改动从下一次制作开始生效。");
         ImGui.Separator();
         Check("在本机记录制作过程", _settings.KeepRecords, v => _settings.KeepRecords = v);
-        ImGui.TextDisabled("只存在这台电脑上，不含角色名，用来核对球色概率和技能耗时。");
+        TuningPanel.Faint("只存在这台电脑上，不含角色名，用来核对球色概率和技能耗时。");
         ImGui.TextUnformatted($"已记录 {_recorder.Crafts} 次制作");
         Odds("90 级以上普通配方", _recorder.High);
         Odds("90 级以下普通配方", _recorder.Low);

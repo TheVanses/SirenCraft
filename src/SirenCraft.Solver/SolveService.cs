@@ -40,6 +40,8 @@ public sealed record SolveRequest
     public int? Delineations { get; init; }
     /// <summary>往后看几层，2 或 3；0 表示默认的 2 层。3 层在高难上每步要十几毫秒，成功率几乎一样</summary>
     public int Depth { get; init; }
+    /// <summary>节奏、求稳时机这些用户能调的值，不给就都用默认</summary>
+    public Tuning? Tuning { get; init; }
     /// <summary>当前状态；不给表示刚开始</summary>
     public StateDto? State { get; init; }
 }
@@ -192,7 +194,7 @@ public sealed class SolveService(GameData data, Planner planner)
     }
 
     public Advisor AdvisorFor(SolveRequest q, Recipe r, CraftSpec s)
-        => new(planner, r, s, q.Goal == Aim.Finish ? r.RequiredQuality : q.Quality > 0 ? Math.Clamp(q.Quality, Math.Min(r.RequiredQuality, s.MaxQuality), s.MaxQuality) : s.Goal(r), depth: q.Depth, topOnly: q.Goal != Aim.Best);
+        => new(planner, r, s, q.Goal == Aim.Finish ? r.RequiredQuality : q.Quality > 0 ? Math.Clamp(q.Quality, Math.Min(r.RequiredQuality, s.MaxQuality), s.MaxQuality) : s.Goal(r), depth: q.Depth, topOnly: q.Goal != Aim.Best, tuning: q.Tuning);
 
     public SolveReply Solve(SolveRequest q)
     {

@@ -46,8 +46,8 @@ public sealed class CraftSpec
 
     public RuleOptions Rules { get; init; } = RuleOptions.Default;
 
-    /// <summary>每多花一秒至少算付出多少成功率，限时计分的任务才有；0 表示用求解器平时的</summary>
-    public float TimePrice { get; init; }
+    /// <summary>每多花一秒算付出多少成功率；null 表示用求解器平时的</summary>
+    public float? TimePrice { get; init; }
 
     /// <summary>
     /// 分档目标：依次是各档的条件和达到这一档比上一档多出来的价值，品质从低到高。

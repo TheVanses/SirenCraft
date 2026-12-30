@@ -70,7 +70,7 @@ public sealed unsafe class GameReader(IGameGui gui, ICondition condition, IObjec
         return new()
         {
             Recipe = recipe, Level = player.Level, Craftsmanship = player.GetAttribute(PlayerAttribute.Craftsmanship), Control = player.GetAttribute(PlayerAttribute.Control), Cp = player.GetAttribute(PlayerAttribute.CraftingPoints),
-            Specialist = Specialist, EnhancedGood = data.Gear.TryGetValue(Equipped(0), out var tool) && tool.EnhancedGood, Manipulation = KnowsManipulation(recipe), Goal = settings.Goal,
+            Specialist = Specialist, EnhancedGood = data.Gear.TryGetValue(Equipped(0), out var tool) && tool.EnhancedGood, Manipulation = KnowsManipulation(recipe), Goal = settings.Goal, Tuning = settings.Tuning,
         };
     }
 

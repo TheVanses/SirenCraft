@@ -8,6 +8,8 @@ namespace SirenCraft.Desktop;
 public sealed class Settings
 {
     public Aim Goal { get; set; } = Aim.Best;
+    /// <summary>用户调过的求解参数</summary>
+    public Tuning Tuning { get; set; } = new();
     public SpecialistUse Specialist { get; set; } = SpecialistUse.ExpertRecipesOnly;
     /// <summary>贴着制作界面；拖动过就不跟了</summary>
     public bool Follow { get; set; } = true;

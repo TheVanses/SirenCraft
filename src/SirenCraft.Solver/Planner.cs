@@ -59,7 +59,7 @@ public sealed class Planner(ValueNet net)
     /// <summary>只差最后一下"制作"</summary>
     private Estimate Finish => new(_discount[(int)CraftAction.BasicSynthesis], ActionInfo.Of(CraftAction.BasicSynthesis).Seconds);
 
-    private float Score(CraftSpec s, Estimate e) => e.Value - Math.Max(TimePrice, s.TimePrice) * e.Seconds;
+    private float Score(CraftSpec s, Estimate e) => e.Value - (s.TimePrice ?? TimePrice) * e.Seconds;
 
     /// <summary>球色揭晓前的状态值多少。</summary>
     public Estimate Value(CraftSpec s, in CraftState a)

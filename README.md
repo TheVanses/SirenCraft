@@ -93,6 +93,8 @@ dotnet build plugin/SirenCraft.Plugin -c Release
 
 有个“自动按技能”的开关，**默认关着**。两个技能之间等多久可以自己调，默认 500 毫秒。它违反游戏条款，有封号风险，开不开自己决定。
 
+设置里的“求解参数”可以调四样：节奏（稳还是快）、求稳时机、限时任务节奏、搜索层数。平时选档位，每档都写着实测效果，也能自己填数。不确定就用默认的，单机版（右键窗口）和网页版也有同样的设置。
+
 制作记录只存在本机，里面没有角色名和服务器，也可以关掉。
 
 ### 给其他插件用
@@ -105,11 +107,13 @@ var reply = solve.InvokeFunc("""{ "recipe": 38253, "craftsmanship": 5700, "contr
 // { "ok": true, "name": "闲静", "actionId": 100394, "chance": 0.8, "seconds": 170.4, ... }
 ```
 
+请求里还可以带 `"tuning": { "pace": 0.04, "safeBelow": 40, "timedPace": 0.6, "depth": 2 }`，就是设置里那四个求解参数，不写的用默认值。
+
 正在制作时，`SirenCraft.GetNextAction` 直接返回下一步的技能编号，`SirenCraft.AdviceChanged` 在建议变化时通知你。能直接抄的封装在[调用示例.cs](plugin/示例/调用示例.cs)。其他插件打不开自动按技能。
 
 ## 单机版
 
-不想装卫月的话用这个。到 [单机版发布页](https://github.com/extrant/SirenCraft/releases/tag/desktop-v0.1.2) 下载压缩包，整个解压，开着游戏双击 `SirenCraft.exe`。不用另外装 .NET，只支持国服。
+不想装卫月的话用这个。到 [单机版发布页](https://github.com/extrant/SirenCraft/releases/tag/desktop-v0.1.3) 下载压缩包，整个解压，开着游戏双击 `SirenCraft.exe`。不用另外装 .NET，只支持国服。
 
 窗口里的提示和插件是同一套。点一下大图标，游戏就用出这个技能；勾上“自动操作”会一直做到完成，间隔也能调。
 

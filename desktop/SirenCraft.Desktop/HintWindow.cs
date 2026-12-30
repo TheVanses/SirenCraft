@@ -34,6 +34,7 @@ public sealed partial class HintWindow : Window
     private readonly AutoPilot _pilot = new();
     private readonly Icons _icons;
     private string? _client;
+    private TuningWindow? _tuning;
     private string _said = "";
     private long _saidAt;
     private readonly Border _ball = new() { Width = 10, Height = 10, CornerRadius = new(5), Margin = new(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
@@ -147,6 +148,7 @@ public sealed partial class HintWindow : Window
         foreach (var (aim, text) in new[] { (Aim.Best, "自动：先冲最高，把握不够就退一档"), (Aim.Top, "只冲最高"), (Aim.Finish, "不管品质，做完就行") }) Item(goal, text, () => _settings.Goal == aim, () => _settings.Goal = aim);
         var use = Group("专家技能（消耗图纸）");
         foreach (var (u, text) in new[] { (SpecialistUse.Always, "任何配方都用"), (SpecialistUse.ExpertRecipesOnly, "只在高难配方用"), (SpecialistUse.Never, "不用") }) Item(use, text, () => _settings.Specialist == u, () => _settings.Specialist = u);
+        Item(menu, "求解参数…", null, () => { if (_tuning is not { IsLoaded: true }) (_tuning = new(_settings) { Icon = Icon }).Show(); _tuning.Activate(); });
         var size = Group("大小");
         foreach (var s in new[] { 0.85, 1, 1.2, 1.5 }) Item(size, $"{s:P0}", () => _settings.Size == s, () => { _settings.Size = s; Rescale(); });
         Item(menu, "贴着制作界面", () => _settings.Follow, () => _settings.Follow = !_settings.Follow);

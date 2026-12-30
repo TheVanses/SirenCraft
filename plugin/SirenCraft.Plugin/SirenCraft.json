@@ -4,7 +4,7 @@
   "Punchline": "实时生产求解：告诉你下一步按什么。",
   "Description": "普通、练级、收藏品和高难配方的实时求解。默认只提示下一步；自动按技能要自己打开，违反游戏条款，有风险。其他插件可以通过 IPC 调用它的求解器。",
   "InternalName": "SirenCraft",
-  "AssemblyVersion": "0.1.4.0",
+  "AssemblyVersion": "0.1.5.0",
   "RepoUrl": "https://github.com/extrant/SirenCraft",
   "ApplicableVersion": "any",
   "DalamudApiLevel": 15,

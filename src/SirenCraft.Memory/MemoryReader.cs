@@ -34,6 +34,7 @@ public sealed class MemoryReader(IMemory game, Layout layout, GameData data, int
 
     public SpecialistUse Specialist { get; set; } = SpecialistUse.ExpertRecipesOnly;
     public Aim Goal { get; set; } = Aim.Best;
+    public Tuning? Tuning { get; set; }
     /// <summary>读数对不上时的说明，正常为 null</summary>
     public string? Problem { get; private set; }
     /// <summary>运行中自动改正过的偏移</summary>
@@ -316,7 +317,7 @@ public sealed class MemoryReader(IMemory game, Layout layout, GameData data, int
         Recipe = recipe, Level = w.Level, Craftsmanship = w.Craftsmanship, Control = w.Control, Cp = w.Cp, Specialist = w.Specialist, EnhancedGood = w.EnhancedGood, Manipulation = w.Manipulation, Goal = goal,
     };
 
-    private SolveRequest Request(Who w, int recipe) => Request(w, recipe, Goal);
+    private SolveRequest Request(Who w, int recipe) => Request(w, recipe, Goal) with { Tuning = Tuning };
 
     private Who? Describe(in Self me)
     {

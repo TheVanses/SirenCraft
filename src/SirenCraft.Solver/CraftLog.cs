@@ -10,8 +10,9 @@ namespace SirenCraft.Solver;
 /// <param name="App">哪个程序记的，带版本号</param>
 /// <param name="UseSpecialist">当时的设置允不允许在这个配方上用专家技能</param>
 /// <param name="Notice">当时界面上的提醒</param>
+/// <param name="Tuning">当时调过的参数，没调过就没有</param>
 public sealed record CraftRecord(DateTime Time, int Recipe, int Level, int Craftsmanship, int Control, int Cp, bool Specialist, bool FromStart, CraftOutcome Outcome, int Quality, int MaxQuality, int Unexplained,
-    int DelineationsBefore, int DelineationsAfter, bool Auto, IReadOnlyList<LiveStep> Steps, string? App = null, Aim Goal = Aim.Best, bool UseSpecialist = false, bool EnhancedGood = false, bool Manipulation = true, string? Notice = null);
+    int DelineationsBefore, int DelineationsAfter, bool Auto, IReadOnlyList<LiveStep> Steps, string? App = null, Aim Goal = Aim.Best, bool UseSpecialist = false, bool EnhancedGood = false, bool Manipulation = true, string? Notice = null, Tuning? Tuning = null);
 
 /// <summary>
 /// 把每次制作记到本机文件，一行一局，用来查问题、核对球色概率和技能耗时。
@@ -52,7 +53,7 @@ public sealed class CraftLog(string directory, string app, Action<Exception>? fa
     {
         if (live.Who is not { } who || live.Steps.Count == 0) return;
         var x = new CraftRecord(DateTime.UtcNow, who.Recipe, who.Level, who.Craftsmanship, who.Control, who.Cp, who.Specialist, live.FromStart, outcome, live.State.Quality, live.Spec!.MaxQuality, live.Unexplained,
-            live.Delineations.Start, live.Delineations.Now, auto, [.. live.Steps], app, who.Goal, live.UseSpecialist, who.EnhancedGood, who.Manipulation, live.Notice);
+            live.Delineations.Start, live.Delineations.Now, auto, [.. live.Steps], app, who.Goal, live.UseSpecialist, who.EnhancedGood, who.Manipulation, live.Notice, who.Tuning?.IsDefault() == false ? who.Tuning : null);
         Count(data, x);
         var text = JsonSerializer.Serialize(x, SolveService.Json) + "\n";
         _writing = _writing.ContinueWith(_ =>

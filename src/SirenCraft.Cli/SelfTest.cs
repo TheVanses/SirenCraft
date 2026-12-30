@@ -17,7 +17,7 @@ static class SelfTest
     /// <param name="only">只跑这一组，不填就全跑</param>
     public static int Run(GameData data, string? only = null)
     {
-        foreach (var (name, test) in new (string, Action)[] { ("Tables", () => Tables(data)), ("Presets", () => Presets(data)), ("Rules", () => Rules()), ("AllRecipes", () => AllRecipes(data)), ("Facility", () => Facility(data)), ("StatNeeds", () => StatNeeds(data)), ("Fuzz", () => Fuzz(data)), ("Known", () => Known(data)), ("LastMiracle", () => LastMiracle(data)), ("Tracker", () => Tracker(data)), ("Service", () => Service(data)), ("Live", () => Live(data)), ("Mission", () => Mission(data)), ("Sharing", () => Sharing(data)), ("Hurried", () => Hurried(data)), ("Auto", () => Auto(data)), ("Records", () => Records(data)), ("Materials", () => Materials(data)) })
+        foreach (var (name, test) in new (string, Action)[] { ("Tables", () => Tables(data)), ("Presets", () => Presets(data)), ("Rules", () => Rules()), ("AllRecipes", () => AllRecipes(data)), ("Facility", () => Facility(data)), ("StatNeeds", () => StatNeeds(data)), ("Fuzz", () => Fuzz(data)), ("Known", () => Known(data)), ("LastMiracle", () => LastMiracle(data)), ("Tracker", () => Tracker(data)), ("Service", () => Service(data)), ("Live", () => Live(data)), ("Mission", () => Mission(data)), ("Sharing", () => Sharing(data)), ("Hurried", () => Hurried(data)), ("Auto", () => Auto(data)), ("Records", () => Records(data)), ("Materials", () => Materials(data)), ("Tunings", () => Tunings(data)) })
             if (only == null || name.Equals(only, StringComparison.OrdinalIgnoreCase)) test();
         Check("有东西可测", _passed > 0, only == null ? "" : $"没有叫 {only} 的一组");
         Console.WriteLine($"自检：通过 {_passed}，失败 {_failed}");
@@ -407,6 +407,56 @@ static class SelfTest
                 }
                 Check($"任务得分 {score}{(extra ? "，多用了" : "")}，全程认得出", live.Unexplained == 0 && Simulator.IsFinished(s, st), $"认不出 {live.Unexplained}");
             }
+    }
+
+    /// <summary>用户能调的参数：没调过的和默认一样，调了只影响该影响的，离谱的值要收回来。</summary>
+    private static void Tunings(GameData data)
+    {
+        foreach (var k in Knob.All)
+        {
+            Check($"参数 {k.Name} 的档位", k.Presets.Count(p => p.Value == k.Default) == 1 && k.Presets.All(p => p.Value >= k.Min && p.Value <= k.Max && p.Note.Length > 0) && k.PresetOf(null)?.Value == k.Default);
+            foreach (var p in k.Presets) Check($"参数 {k.Name}·{p.Name}", k.PresetOf(k.Set(new(), p.Value)) == p && Math.Abs(k.Of(k.Set(new(), p.Value)) - p.Value) < 1e-4);
+            Check($"参数 {k.Name} 调回默认就等于没调", k.Set(k.Set(new(), k.Presets[^1].Value), k.Default).IsDefault());
+            Check($"参数 {k.Name} 超出范围", k.Of(k.Set(new(), 1e9f)) == k.Max && k.Of(k.Set(new(), -5)) == k.Min && k.Of(k.Set(new(), float.NaN)) == k.Default);
+        }
+        Equal("参数·手改配置改坏了", (Knob.Pace.Of(new() { Pace = 99 }), Knob.Depth.Of(new() { Depth = 0 }), Knob.SafeBelow.Of(new() { SafeBelow = float.NaN })), (1f, 2f, 40f));
+        var odd = new Tuning { Pace = 0.3f, SafeBelow = 15 };
+        Equal("参数存取", System.Text.Json.JsonSerializer.Deserialize<Tuning>(System.Text.Json.JsonSerializer.Serialize(odd)), odd);
+
+        var service = SolveService.Load(data.Directory);
+        SolveRequest Who(int id, Tuning? t) => new() { Recipe = id, Craftsmanship = 5500, Control = 5300, Cp = 640, Tuning = t };
+        double Steps(int id, Tuning? t, Tuning? other, out int differ)
+        {
+            var (_, s, mine) = service.Prepare(Who(id, t));
+            var theirs = service.Prepare(Who(id, other)).Advisor;
+            (differ, var steps) = (0, 0);
+            for (var i = 0; i < 25; i++)
+            {
+                var (st, rng) = (Simulator.Initial(s), new Rng((ulong)i + 7));
+                while (!Simulator.IsFinished(s, st) && st.Step < 100)
+                {
+                    var a = mine.Decide(st);
+                    if (theirs.Decide(st) != a) differ++;
+                    st = Simulator.Step(s, st, a, ref rng);
+                    steps++;
+                }
+            }
+            return steps / 25.0;
+        }
+        const int hard = 38253, timed = 38198, plain = 38282;
+        foreach (var id in new[] { hard, timed, plain })
+        {
+            Steps(id, new(), null, out var same);
+            Equal($"参数·空的和不给一样 {id}", same, 0);
+        }
+        Steps(hard, new() { TimedPace = 1.2f }, null, out var untouched);
+        Equal("参数·限时任务节奏不影响别的配方", untouched, 0);
+        Steps(timed, new() { Pace = 1, SafeBelow = 5 }, null, out untouched);
+        Equal("参数·节奏和求稳时机不影响限时任务", untouched, 0);
+        Check("参数·节奏越快步数越少", Steps(hard, new() { Pace = 0.3f }, null, out _) + 2 < Steps(hard, new() { Pace = 0 }, null, out _));
+        Check("参数·限时任务越赶步数越少", Steps(timed, new() { TimedPace = 1.2f }, null, out var hurry) < Steps(timed, new() { TimedPace = 0 }, null, out _) && hurry > 0);
+        Equal("参数·搜索层数", (service.Prepare(Who(hard, new() { Depth = 3 })).Advisor.Depth, service.Prepare(Who(hard, null)).Advisor.Depth), (3, 2));
+        Check("参数·别的插件也能传", service.Solve("{\"recipe\":38253,\"craftsmanship\":5500,\"control\":5300,\"cp\":640,\"tuning\":{\"pace\":0.3,\"depth\":3}}").Contains("\"ok\":true"));
     }
 
     /// <summary>

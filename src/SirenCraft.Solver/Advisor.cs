@@ -30,22 +30,24 @@ public sealed class Advisor
     private readonly CraftSpec _ruler;
     private readonly float _ladderBelow;
     /// <summary>最高目标的把握低于它时，各档一起权衡；高于它就专心冲最高目标。定高了会太早求稳：0.8 时最难的几把普通武器少满 1～10 个百分点</summary>
-    private const float LadderBelow = 0.4f;
+    internal const float LadderBelow = 0.4f;
     /// <summary>限时计分的任务里，把握低于它就各档一起权衡，不死冲满品质</summary>
     private const float TimedLadderBelow = 0.8f;
     /// <summary>限时计分的任务里一秒值多少：平均一百多秒做一件，所以比平时贵得多。0.012 太急，会做坏</summary>
-    private const float TimedPrice = 0.006f;
+    internal const float TimedPrice = 0.006f;
 
     /// <param name="top">最想达到的品质</param>
     /// <param name="depth">往后看几层；0 表示默认的 2 层。3 层慢十倍左右，成功率几乎一样</param>
     /// <param name="topOnly">只冲最高目标，不退而求其次</param>
-    public Advisor(Planner planner, Recipe r, CraftSpec s, int top, int depth = 0, bool topOnly = false, float? ladderBelow = null)
+    /// <param name="tuning">用户调过的值；没调过的用默认</param>
+    public Advisor(Planner planner, Recipe r, CraftSpec s, int top, int depth = 0, bool topOnly = false, float? ladderBelow = null, Tuning? tuning = null)
     {
         // 用户指定只冲最高目标时，不替他求快
         var timed = r.TimedScore && !topOnly;
-        var below = ladderBelow ?? (timed ? TimedLadderBelow : LadderBelow);
-        (_planner, _depth, _ladderBelow) = (planner, depth > 0 ? depth : 2, below);
-        if (timed) s = s.With(timePrice: TimedPrice);
+        var below = ladderBelow ?? (timed ? TimedLadderBelow : tuning?.SafeBelow == null ? LadderBelow : Knob.SafeBelow.Of(tuning) / 100);
+        (_planner, _depth, _ladderBelow) = (planner, depth > 0 ? depth : (int)Knob.Depth.Of(tuning), below);
+        if (timed) s = s.With(timePrice: tuning?.TimedPace == null ? TimedPrice : Knob.TimedPace.Of(tuning) / 100);
+        else if (tuning?.Pace != null) s = s.With(timePrice: Knob.Pace.Of(tuning) / 100);
         var goals = new List<(int Quality, float Worth)> { (top, 1) };
         if (topOnly) { }
         else if (r.ScoredByQuality)

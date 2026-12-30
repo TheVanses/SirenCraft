@@ -9,7 +9,7 @@
     <SatelliteResourceLanguages>zh-Hans</SatelliteResourceLanguages>
     <RootNamespace>SirenCraft.Desktop</RootNamespace>
     <AssemblyName>SirenCraft.Desktop</AssemblyName>
-    <Version>0.1.2.0</Version>
+    <Version>0.1.3.0</Version>
     <ApplicationIcon>icon.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>

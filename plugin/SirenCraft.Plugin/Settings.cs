@@ -22,5 +22,7 @@ public sealed class Settings : IPluginConfiguration
     /// <summary>图纸不够把专家技能用满时提醒</summary>
     public bool WarnDelineations { get; set; } = true;
     public Aim Goal { get; set; } = Aim.Best;
+    /// <summary>用户调过的求解参数</summary>
+    public Tuning Tuning { get; set; } = new();
     public SpecialistUse Specialist { get; set; } = SpecialistUse.ExpertRecipesOnly;
 }

@@ -63,7 +63,7 @@ public sealed partial class GameSource(SolveService service, string data) : ISou
         if (_game is { Alive: false }) Close();
         if (_game == null) { if (now >= _next) Open(now); return null; }
         if (_reader == null) return null;
-        (_reader.Goal, _reader.Specialist) = (settings.Goal, settings.Specialist);
+        (_reader.Goal, _reader.Specialist, _reader.Tuning) = (settings.Goal, settings.Specialist, settings.Tuning);
         var seen = _reader.Read();
         if (seen is { } s && service.Data.Recipes.TryGetValue(s.Who.Recipe, out var r)) _job = r.Job;
         if (seen == null && now >= _lookAt)
