@@ -46,6 +46,9 @@ public sealed class CraftSpec
 
     public RuleOptions Rules { get; init; } = RuleOptions.Default;
 
+    /// <summary>每多花一秒至少算付出多少成功率，限时计分的任务才有；0 表示用求解器平时的</summary>
+    public float TimePrice { get; init; }
+
     /// <summary>
     /// 分档目标：依次是各档的条件和达到这一档比上一档多出来的价值，品质从低到高。
     /// 只求最高一档时为 null。
@@ -76,13 +79,13 @@ public sealed class CraftSpec
 
     /// <summary>只换列出的条件，其余不变。<paramref name="goal"/> 是要达到的品质，低于它算没达标。</summary>
     public CraftSpec With(double[]? odds = null, RuleOptions? rules = null, int? goal = null, int? maxProgress = null, int? maxQuality = null, int? maxDurability = null,
-        int? miracles = null, int? steadyHands = null, (CraftSpec Goal, float Gain)[]? ladder = null, ulong? banned = null) => new()
+        int? miracles = null, int? steadyHands = null, (CraftSpec Goal, float Gain)[]? ladder = null, ulong? banned = null, float? timePrice = null) => new()
     {
         MaxProgress = maxProgress ?? MaxProgress, MaxQuality = maxQuality ?? MaxQuality, MaxDurability = maxDurability ?? MaxDurability, MaxCP = MaxCP,
         BaseProgress = BaseProgress, BaseQuality = BaseQuality, Level = Level, MinimumQuality = goal ?? MinimumQuality, Tiers = Tiers, InitialQuality = InitialQuality,
         Expert = Expert, Specialist = Specialist, ManipulationUnlocked = ManipulationUnlocked, TrainedEyeAllowed = TrainedEyeAllowed, GoodMultiplier = GoodMultiplier,
         MaterialMiracleCharges = miracles ?? MaterialMiracleCharges, SteadyHandCharges = steadyHands ?? SteadyHandCharges, Rules = rules ?? Rules,
-        Ladder = ladder, Banned = banned ?? Banned,
+        Ladder = ladder, Banned = banned ?? Banned, TimePrice = timePrice ?? TimePrice,
         GoodReturnsToNormal = !Expert || (rules ?? Rules).ExpertGoodReturnsToNormal, ConditionOdds = odds ?? ConditionOdds,
     };
 

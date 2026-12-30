@@ -373,6 +373,10 @@ static class SelfTest
         Equal("任务·两套，第二套半成品", Ahead(1052, 37510, 1050), ((int, int, int)?)(2, 2, 1));
         Equal("任务·两套，第二套成品", Ahead(1052, 37511, 1300), ((int, int, int)?)(2, 2, 0));
         Equal("任务·件数不固定", Ahead(1395, 38198, 0), ((int, int, int)?)null);
+        // 限时计分的只有三个超难任务，每个职业一份；有件数或分数线的限时任务、不限时的都不算
+        var timed = data.Recipes.Values.Where(r => r.TimedScore).ToArray();
+        Check("限时计分任务", timed.Length == 24 && timed.GroupBy(r => r.Job).All(g => g.Count() == 3) && new[] { 38198, 38199, 38200 }.All(id => data.Recipes[id].TimedScore), $"{timed.Length} 个");
+        Check("限时计分任务·别的不算", new[] { 36193, 36992, 37707, 37741 }.All(id => !data.Recipes[id].TimedScore));
         foreach (var m in data.Missions.Values)
             foreach (var (recipe, _) in m.Crafts)
                 foreach (var score in new[] { 0, 80, 700, 1000, 5000 })

@@ -36,6 +36,8 @@ public sealed record Recipe
     public required int MissionCharges { get; init; }
     /// <summary>任务限时（秒），0 表示不限；一个任务可能要做好几件</summary>
     public required int MissionSeconds { get; init; }
+    /// <summary>限时计分的任务：时间内做得越多、品质越高分越高，没有金星银星的分数线。快一点多做一件，常比每件都磨到满划算</summary>
+    public bool TimedScore { get; init; }
     /// <summary>必须装备着才能制作的物品，多为肝武任务指定的主手工具；0 表示没有</summary>
     public required int RequiredItem { get; init; }
     /// <summary>身上必须有的状态（部落任务的制作设施）；0 表示没有。状态不加属性，只把配方等级压到不高于自己</summary>
@@ -108,9 +110,10 @@ public sealed class GameData
         RecipeLevels = [.. Read("rlvl.tsv").Select(r => new RecipeLevel(r.Int("rlvl"), r.Int("level"), r.Int("stars"), r.Int("difficulty"), r.Int("quality"),
             r.Int("progress_div"), r.Int("quality_div"), r.Int("progress_mod"), r.Int("quality_mod"), r.Int("durability"), r.Int("conditions")))];
         _levelAdjust = [.. Read("level_adjust.tsv").Select(r => r.Int("rlvl"))];
-        Recipes = Read("recipes.tsv").Select(ReadRecipe).ToDictionary(r => r.Id);
         Missions = Read("missions.tsv").Select(r => new Mission(r.Int("id"), r["name"], r.Int("charges"), r.Int("seconds"), r.Int("silver"), r.Int("gold"),
             [.. r["crafts"].Split(';').Select(x => x.Split(':')).Select(x => (int.Parse(x[0]), int.Parse(x[1])))])).ToDictionary(m => m.Id);
+        Recipes = Read("recipes.tsv").Select(ReadRecipe)
+            .Select(r => r.ScoredByQuality && Missions.GetValueOrDefault(r.Mission) is { Seconds: > 0, Silver: 0, Gold: 0 } ? r with { TimedScore = true } : r).ToDictionary(r => r.Id);
         Consumables = [.. Read("consumables.tsv").Select(r => new Consumable(r.Int("item"), r["name"], r.Bool("hq"), r["kind"] == "potion", r.Int("ilvl"),
             r.Int("craft_pct"), r.Int("craft_max"), r.Int("control_pct"), r.Int("control_max"), r.Int("cp_pct"), r.Int("cp_max")))];
         Gear = Read("gear.tsv").Select(r => new GearItem(r.Int("item"), r["name"], r.Int("slot"), r.Int("jobs"), r.Int("level"), r.Int("ilvl"), r.Bool("hq"),
