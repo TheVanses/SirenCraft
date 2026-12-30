@@ -34,7 +34,7 @@ REPO = "thewakingsands/ffxiv-datamining-cn"
 CLI = os.path.join(ROOT, "src/SirenCraft.Cli/bin/Release/net10.0/sirencraft.dll")
 TRAIN = os.path.join(ROOT, "tools/train/bin/Release/net10.0/train.dll")
 # 由 build_data.py 生成的表；其余（球色概率、配装方案、代表配方）是人工整理的，照抄
-GENERATED = ["rlvl.tsv", "level_adjust.tsv", "recipes.tsv", "consumables.tsv", "gear.tsv", "materia.tsv", "actions.tsv", "action_ids.tsv", "action_icons.tsv", "missions.tsv", "manipulation_quests.tsv", "version.json"]
+GENERATED = ["rlvl.tsv", "level_adjust.tsv", "recipes.tsv", "items.tsv", "consumables.tsv", "gear.tsv", "materia.tsv", "actions.tsv", "action_ids.tsv", "action_icons.tsv", "missions.tsv", "manipulation_quests.tsv", "version.json"]
 CONDITIONS = "Normal Good Excellent Poor Centered Sturdy Pliant Malleable Primed GoodOmen Robust".split()
 
 

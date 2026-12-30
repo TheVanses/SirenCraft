@@ -82,7 +82,57 @@ public static class CraftFactory
             all += (long)g.ItemLevel * g.Amount;
             hq += (long)g.ItemLevel * Math.Clamp(i < hqAmounts.Count ? hqAmounts[i] : 0, 0, g.Amount);
         }
-        return all == 0 ? 0 : (int)(hq * maxQuality * r.MaterialFactor / 100 / all);
+        return all == 0 ? 0 : FromWeight(r, maxQuality, hq, all);
+    }
+
+    private static int FromWeight(Recipe r, int maxQuality, long hq, long all) => (int)(hq * maxQuality * r.MaterialFactor / 100 / all);
+
+    /// <summary>
+    /// 初期品质至少要 <paramref name="need"/> 时，最少放几个 HQ 素材。返回各素材的 HQ 数量，按配方素材顺序；
+    /// 个数相同时取初期品质超出最少的一组。全放 HQ 也不够，或者没有能放 HQ 的素材，返回 null。
+    /// </summary>
+    public static int[]? FewestHq(Recipe r, int maxQuality, int need)
+    {
+        var g = r.Ingredients;
+        var amounts = new int[g.Length];
+        if (need <= 0) return amounts;
+        if (r.MaterialFactor == 0) return null;
+        var all = 0;
+        foreach (var x in g) if (x.CanBeHq) all += x.ItemLevel * x.Amount;
+        if (all == 0 || FromWeight(r, maxQuality, all, all) < need) return null;
+        // 初期品质只看“品级 × 个数”的总和：先求每个总和最少要几个，再挑够用的
+        const int never = int.MaxValue;
+        var fewest = new int[all + 1];
+        Array.Fill(fewest, never);
+        fewest[0] = 0;
+        var took = new int[g.Length][];
+        for (var i = 0; i < g.Length; i++)
+        {
+            if (!g[i].CanBeHq || g[i].ItemLevel <= 0) continue;
+            var next = (int[])fewest.Clone();
+            var t = took[i] = new int[all + 1];
+            for (var w = 0; w <= all; w++)
+            {
+                if (fewest[w] == never) continue;
+                for (var n = 1; n <= g[i].Amount && w + n * g[i].ItemLevel <= all; n++)
+                {
+                    var to = w + n * g[i].ItemLevel;
+                    if (fewest[w] + n < next[to]) { next[to] = fewest[w] + n; t[to] = n; }
+                }
+            }
+            fewest = next;
+        }
+        var best = -1;
+        for (var w = 1; w <= all; w++)
+            if (fewest[w] != never && FromWeight(r, maxQuality, w, all) >= need && (best < 0 || fewest[w] < fewest[best])) best = w;
+        if (best < 0) return null;
+        for (var i = g.Length - 1; i >= 0; i--)
+        {
+            if (took[i] == null) continue;
+            amounts[i] = took[i][best];
+            best -= amounts[i] * g[i].ItemLevel;
+        }
+        return amounts;
     }
 
     /// <summary>开做前的条件检查，返回不满足的原因。</summary>
