@@ -29,8 +29,8 @@ public sealed class Advisor
     /// <summary>复盘用的尺子：有几档就几档一起算，不受 <see cref="_ladderBelow"/> 影响</summary>
     private readonly CraftSpec _ruler;
     private readonly float _ladderBelow;
-    /// <summary>最高目标的把握低于它时，各档一起权衡；高于它就专心冲最高目标，又快又稳</summary>
-    private const float LadderBelow = 0.8f;
+    /// <summary>最高目标的把握低于它时，各档一起权衡；高于它就专心冲最高目标。定高了会太早求稳：0.8 时最难的几把普通武器少满 1～10 个百分点</summary>
+    private const float LadderBelow = 0.4f;
 
     /// <param name="top">最想达到的品质</param>
     /// <param name="depth">往后看几层；0 表示默认的 2 层。3 层慢十倍左右，成功率几乎一样</param>

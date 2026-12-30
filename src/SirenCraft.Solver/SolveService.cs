@@ -126,7 +126,7 @@ public sealed class SolveService(GameData data, Planner planner)
 
     /// <summary>
     /// 90 级以上普通配方出高品质的概率，求解时假设的值。实机记录是 12% 左右（见 <see cref="RealGoodChance"/>），
-    /// 但按 18% 求解，在真实 12% 下的满分率反而比按 12% 求解高，所以求解不跟着改。
+    /// 在真实 12% 下，按 18% 和按 12% 求解的满分率差不多，所以求解不跟着改。
     /// </summary>
     public const double UsualGoodChance = 0.18;
 
