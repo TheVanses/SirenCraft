@@ -9,42 +9,45 @@
 
 仓库里有求解器本体、国服 Dalamud 插件、不装卫月也能用的单机版、一个能离线跑的模拟器，还有训练和评测用的全部代码。
 
-![21 组求解器 × 56 道配方](results/全景.png)
-
 ## 成绩
 
-题目和裁判都用 icexiv 的模拟评测 [craft-solver-bench](https://github.com/icexiv/craft-solver-bench)：56 道配方，从 2.0 到 7.55，19 道是高难。SirenCraft 两版每题打了 1000 局，icexiv 是作者公布的局数，普通题 30 局、高难 50 局：
+用 [craft-solver-bench](https://github.com/icexiv/craft-solver-bench) 的单件评测来打：45 道配方，从 2.0 到 7.55，11 道是高难。这里只拿自己的新旧两版比，每题 1000 局，遇到的球色和随机数完全一样：
 
-| | 每题局数 | 全部 56 题 | 高难 19 题 | 高难每步思考 |
+| | 全部 45 题 | 高难 11 题 | 普通 34 题 | 按游戏规则算分 |
 |---|---|---|---|---|
-| **SirenCraft1230**（现在的版本） | 1000 | **98.7%** | **97.8%** | 1 毫秒 |
-| SirenCraft1229（2026-12-29 的旧版） | 1000 | 97.9% | 97.4% | 1 毫秒 |
-| icexiv 最强档，作者公布 | 30～50 | 98.0% | 95.8% | |
-| icexiv 最强档，在我们机器上重跑 | 30～50 | 97.8% | 95.4% | 43 毫秒 |
+| **SirenCraft1230**（现在的版本） | **98.3%** | **95.8%** | **99.1%** | **98.8%** |
+| SirenCraft1229（2026-12-29 的旧版） | 97.5% | 95.6% | 98.1% | 98.6% |
+
+前三列是达标率，也就是做到最高档的比例。最后一列按实际给的东西算：能出 HQ 的按 HQ 概率，收藏品按档位。涨的是普通配方，高难两版差距在误差以内。
+
+![每道题](results/每道题.png)
 
 ![按版本分区](results/分区.png)
-
-高难比 icexiv 高 2 个百分点左右，主要赢在 6.x 莫雯水城那几道。全部 56 题高 0.7 个百分点，也是高难拉开的；普通题两家都是 99.1%，打平。
-
-一题只打 30 到 50 局，运气成分不小。两版也照公布的局数跑过，球色和随机数跟别家完全一样：1230 是 99.0% / 高难 97.7%，1229 是 98.3% / 97.9%。高难看着像退步，打到 1000 局就反过来了，没有哪道题的退步超出误差。
-
-默认看 2 层。看 3 层也试过，每步从 1 毫秒变成 12 毫秒，每题 200 局只多 0.1 个百分点，不划算。
 
 1230 比 1229 好在哪，代价是什么：
 
 ![1229 到 1230 的进步](results/进步.png)
 
-达标率只看有没有到最高档。按游戏实际给的东西算分是这样：
+高难每步想不到 1 毫秒，一局 41 步上下，占内存 92 MB 左右。默认看 2 层。看 3 层也试过，每题 200 局：全部 45 题多 0.3 个百分点，高难多 0.7 个（在误差以内），但高难每步要 11 毫秒，是现在的十几倍，不划算。
 
-![规则得分](results/规则得分.png)
-
-内存是短板，91 MB，icexiv 是 Rust 写的，只要十来 MB。算得倒是不慢：
-
-![开销](results/开销.png)
-
-装备跟不上的时候，它会先估一下把握，够不到满分就改冲低一档。装备低 20 级时满分率比 icexiv 略低，换来的是做坏的少得多：
+装备跟不上的时候，它会先估一下把握，够不到满分就改冲低一档：
 
 ![装备跟不上时](results/低装.png)
+
+评测里另有一套宇宙探索任务，按国服的任务分来算，3 个超难任务看平均分，7 个标准任务看金星率，每种情况 1000 局：
+
+| 装备 | 超难 1229 | 超难 1230 | 金星 1229 | 金星 1230 |
+|---|---|---|---|---|
+| 禁断、食药、专家，1.75 倍主手 | 17894 | **17938** | 99.4% | **99.9%** |
+| 禁断、食药 | 15535 | **15765** | 97.8% | **98.6%** |
+| 不禁断、食药、专家 | 11126 | **11454** | 83.9% | **86.9%** |
+| 禁断、不吃食药 | 11940 | **12135** | 79.4% | **80.7%** |
+
+限定技能怎么分给每一件，是评测程序替求解器算好的最优分法，所以这是理论上限，不是实机成绩。
+
+上面都按插件的默认设置跑，用时单价是 0.0004。评测仓库里公布的 SirenCraft 成绩（比如 15075 分）没有带上这个设置，每种情况 30 局，不能和这里直接比。
+
+![宇宙探索任务分](results/任务分.png)
 
 原始数据都在 `results/`，每道题的成绩、步数、耗时都能查到。
 
@@ -149,16 +152,24 @@ dotnet src/SirenCraft.Cli/bin/Release/net10.0/sirencraft.dll play 38253 --preset
 
 ```powershell
 dotnet build tools/bench -c Release
-python -X utf8 -I tools/bench/run.py --bench <评测集目录> --runner <bench-runner.exe> --cmd "dotnet tools/bench/bin/Release/net10.0/sirencraft-bench.dll" --out results/bench/sirencraft.json
-python -X utf8 -I tools/bench/run.py --bench <评测集目录> --runner <bench-runner.exe> --cmd "dotnet tools/bench/bin/Release/net10.0/sirencraft-bench.dll" --out results/bench/sirencraft-1000.json --episodes-normal 1000 --episodes-expert 1000
+python -X utf8 -I tools/bench/run.py --bench <评测集目录> --runner <bench-runner.exe> --cmd "dotnet tools/bench/bin/Release/net10.0/sirencraft-bench.dll" --out results/bench/sirencraft-1230-1000.json --episodes-normal 1000 --episodes-expert 1000
 python -X utf8 -I tools/chart/charts.py --bench <评测集目录>
+```
+
+去掉最后两个参数，就是评测公布成绩时用的局数：普通题 30 局，高难 200 局。
+
+宇宙探索任务分两步，先打每种情况，再算任务分：
+
+```
+<bench-runner.exe> --mode cosmic-sweep --mission-dataset <评测集目录>/dataset/cosmic_missions_7x.json --profile pen_fp_ns_150 --episodes 1000 --threads 1 --solver-cmd "dotnet tools/bench/bin/Release/net10.0/sirencraft-bench.dll" --solver-id sirencraft --solver-label SirenCraft --out sweep.json
+<bench-runner.exe> --mode cosmic-dp --mission-dataset <评测集目录>/dataset/cosmic_missions_7x.json --sweep-input sweep.json --out dp.json
 ```
 
 想换成自己的网，`tools/train` 是训练程序，只用 CPU。游戏更新以后跑 `tools/update.py`，它会拉新数据、补练，再让新旧两张网对打，没退步才换。
 
 ## 感谢
 
-[icexiv-craft](https://github.com/icexiv/icexiv-craft) 是我们一路追着打的对手，评测集也是它的作者做的。[Artisan](https://github.com/PunishXIV/Artisan)、[Craftimizer](https://github.com/WorkingRobot/Craftimizer)、[raphael-rs](https://github.com/KonaeAkira/raphael-rs) 和 [Teamcraft](https://github.com/ffxiv-teamcraft/simulator) 帮我们核对了规则，数据来自 [ffxiv-datamining-cn](https://github.com/thewakingsands/ffxiv-datamining-cn)。具体用了什么见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+评测用的是 [icexiv](https://github.com/icexiv) 做的 [craft-solver-bench](https://github.com/icexiv/craft-solver-bench)。[Artisan](https://github.com/PunishXIV/Artisan)、[Craftimizer](https://github.com/WorkingRobot/Craftimizer)、[raphael-rs](https://github.com/KonaeAkira/raphael-rs) 和 [Teamcraft](https://github.com/ffxiv-teamcraft/simulator) 帮我们核对了规则，数据来自 [ffxiv-datamining-cn](https://github.com/thewakingsands/ffxiv-datamining-cn)。具体用了什么见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 国际服版本是 [KnightK9915](https://github.com/KnightK9915) 做起来的：国际服 SDK、从本地客户端导出数据，还有插件界面的简中、繁中、英、日、韩五种语言。
 

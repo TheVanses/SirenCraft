@@ -9,7 +9,7 @@ using SirenCraft.Solver;
 var depth = args is ["--depth", var d] ? int.Parse(d) : 2;
 var root = Path.Combine(AppContext.BaseDirectory, "data");
 var data = new GameData(root);
-var planner = new Planner(ValueNet.Load(Path.Combine(root, "solver", "expert.net"))) { Inner = 2 };
+var planner = new Planner(ValueNet.Load(Path.Combine(root, "solver", "expert.net"))) { Inner = 2, TimePrice = Planner.UsualTimePrice };
 var output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true };
 var input = new StreamReader(Console.OpenStandardInput(), Encoding.UTF8);
 Advisor? advisor = null;
@@ -58,17 +58,16 @@ Advisor Start(JsonElement c)
     // 有必要品质的只冲它；其他的和插件一样，够不到最高档时退一档
     var recipe = data.Recipes[c.GetProperty("recipe_id").GetInt32()];
     if (recipe.RequiredQuality > 0) recipe = recipe with { RequiredQuality = target };
-    var crafter = new Crafter
-    {
-        Gear = new Stats(P("craftsmanship"), P("control"), P("max_cp")), Level = P("level"), Specialist = p.GetProperty("specialist").GetBoolean(),
-        ManipulationUnlocked = p.GetProperty("manipulation").GetBoolean(), EnhancedGood = p.GetProperty("splendorous_good_bonus").GetBoolean(),
-    };
+    // 评测集给的是最终面板，已含专家加成
+    var crafter = Crafter.FromTotal(new(P("craftsmanship"), P("control"), P("max_cp")), P("level"), p.GetProperty("specialist").GetBoolean(), p.GetProperty("manipulation").GetBoolean(), p.GetProperty("splendorous_good_bonus").GetBoolean());
     var odds = new double[Enum.GetValues<Condition>().Length];
     foreach (var o in r.GetProperty("condition_probs").EnumerateObject()) odds[(int)Enum.Parse<Condition>(o.Name)] = o.Value.GetDouble();
     var total = odds.Sum();
-    var spec = CraftFactory.Create(data, recipe, crafter).With([.. odds.Select(o => o / total)]);
+    // 宇宙探索的限定技能按题目给的次数算
+    int? Charges(string n) => r.TryGetProperty(n, out var v) ? v.GetInt32() : null;
+    var spec = CraftFactory.Create(data, recipe, crafter).With([.. odds.Select(o => o / total)], miracles: Charges("material_miracle_charges"), steadyHands: Charges("stellar_steady_hand_charges"));
     if (spec.MaxProgress != r.GetProperty("max_progress").GetInt32() || spec.MaxQuality != r.GetProperty("max_quality").GetInt32() || spec.BaseProgress != P("base_progress") || spec.BaseQuality != P("base_quality"))
-        Console.Error.WriteLine($"{recipe.Id} 数值和评测集不同");
+        throw new ArgumentException($"{recipe.Id} 数值和评测集不同");
     return new Advisor(planner, recipe, spec, target, depth);
 }
 

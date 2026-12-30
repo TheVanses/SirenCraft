@@ -1,7 +1,7 @@
 """用 craft-solver-bench 的评测器跑一个求解器，把配方分给几个进程，再合成一张表。
 
 python -X utf8 -I tools/bench/run.py --bench <craft-solver-bench 目录> --runner <bench-runner 程序> --cmd "<适配器命令>" --out <结果.json>
-其余参数原样传给 bench-runner，例如 --episodes-expert 200、--orb-model-override community。
+其余参数原样传给 bench-runner，例如 --orb-model-override community。
 """
 import argparse
 import concurrent.futures
@@ -17,7 +17,7 @@ p.add_argument("--cmd", required=True)
 p.add_argument("--out", required=True)
 p.add_argument("--workers", type=int, default=8)
 p.add_argument("--episodes-normal", default="30")
-p.add_argument("--episodes-expert", default="50")
+p.add_argument("--episodes-expert", default="200")
 o, rest = p.parse_known_args()
 dataset = os.path.join(o.bench, "dataset", "recipes_2x_to_7x.json")
 with open(dataset, encoding="utf-8") as f:

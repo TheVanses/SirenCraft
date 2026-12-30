@@ -9,6 +9,6 @@
 | [Teamcraft simulator](https://github.com/ffxiv-teamcraft/simulator) 3.7.3 | 只在对拍时运行，不随仓库分发 | MIT |
 | [ffxiv-datamining-cn](https://github.com/thewakingsands/ffxiv-datamining-cn)（提交 8e28483） | `data/` 里的配方、装备、食药、技能数据 | 游戏数据，版权归 SQUARE ENIX |
 | [Teamcraft 镶嵌指南 7.51](https://guides.ffxivteamcraft.com/guide/crafting-melding-guide) | 内置配装 | 引用其配装方案 |
-| [icexiv-craft](https://github.com/icexiv/icexiv-craft)（提交 9977753）、[craft-solver-bench](https://github.com/icexiv/craft-solver-bench)（提交 902101b） | 对手和评测器，程序、模型和源码都不随仓库分发；`cn755` 球色概率取自其公布值；`results/` 的图引用了它公布的成绩；`tools/bench/runner-windows.patch` 改自它的评测器 | MIT，见 `licenses/` |
+| [icexiv-craft](https://github.com/icexiv/icexiv-craft)（提交 9977753）、[craft-solver-bench](https://github.com/icexiv/craft-solver-bench)（提交 76fb7fa） | 离线对拍和评测用，程序、模型和源码都不随仓库分发；`cn755` 球色概率取自其公布值；`tools/bench/runner-windows.patch` 改自它的评测器 | MIT，见 `licenses/` |
 
 BestCraft 为 AGPL-3.0，没有使用其代码。

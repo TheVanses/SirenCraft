@@ -1,6 +1,8 @@
+diff --git a/runner/Cargo.toml b/runner/Cargo.toml
+index 29ad67d..47c4f76 100644
 --- a/runner/Cargo.toml
 +++ b/runner/Cargo.toml
-@@ -17,8 +17,7 @@
+@@ -17,8 +17,7 @@ path = "src/main.rs"
  
  [dependencies]
  anyhow = "1"
@@ -11,9 +13,11 @@
 +clap = { version = "4", default-features = false, features = ["std", "derive", "help", "usage"] }
  serde = { version = "1", features = ["derive"] }
  serde_json = "1"
+diff --git a/runner/src/client.rs b/runner/src/client.rs
+index 562564d..4603f49 100644
 --- a/runner/src/client.rs
 +++ b/runner/src/client.rs
-@@ -3,7 +3,6 @@
+@@ -3,7 +3,6 @@ use serde::Serialize;
  use serde::de::DeserializeOwned;
  use serde_json::Value;
  use std::io::{BufRead, BufReader, BufWriter, Write};
@@ -21,11 +25,12 @@
  use std::process::{Child, ChildStdin, Command, Stdio};
  use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
  use std::sync::{Arc, Mutex};
-@@ -60,24 +59,15 @@
+@@ -133,10 +132,12 @@ impl SolverClient {
+             ));
+         }
  
- impl SolverClient {
-     pub fn spawn_and_hello(cfg: &SolverConfig) -> Result<Self> {
 -        let mut command = Command::new("sh");
++        let _ = pinned_cores;
 +        // Windows port: no shell, the adapter itself is the measured process. Arguments contain no spaces.
 +        let mut words = cfg.cmd.split_whitespace();
 +        let mut command = Command::new(words.next().ok_or_else(|| anyhow!("empty solver command"))?);
@@ -33,15 +38,35 @@
 -            .arg("-c")
 -            .arg(&cfg.cmd)
 +            .args(words)
-             .stdin(Stdio::piped())
+             .env("RAYON_NUM_THREADS", cfg.threads.max(1).to_string())
+             .env("OMP_NUM_THREADS", "1")
+             .env("DOTNET_gcServer", "0")
+@@ -144,33 +145,6 @@ impl SolverClient {
              .stdout(Stdio::piped())
              .stderr(Stdio::piped());
  
 -        // Put child in its own process group so timeouts/shutdown kill the whole subtree cleanly.
+-        // Optionally pin ONLY the child solver process (and its descendants) to `pinned_cores`,
+-        // leaving `bench-runner` itself on OS/control cores.
 -        unsafe {
--            command.pre_exec(|| {
+-            command.pre_exec(move || {
 -                if libc::setpgid(0, 0) != 0 {
 -                    return Err(std::io::Error::last_os_error());
+-                }
+-                #[cfg(target_os = "linux")]
+-                if let Some(ref cores) = pinned_cores {
+-                    let mut set: libc::cpu_set_t = std::mem::zeroed();
+-                    libc::CPU_ZERO(&mut set);
+-                    for &c in cores {
+-                        if c < libc::CPU_SETSIZE as usize {
+-                            libc::CPU_SET(c, &mut set);
+-                        }
+-                    }
+-                    if libc::sched_setaffinity(0, std::mem::size_of::<libc::cpu_set_t>(), &set)
+-                        != 0
+-                    {
+-                        return Err(std::io::Error::last_os_error());
+-                    }
 -                }
 -                Ok(())
 -            });
@@ -50,7 +75,7 @@
          let mut child = command
              .spawn()
              .with_context(|| format!("failed to spawn solver command: {}", cfg.cmd))?;
-@@ -359,12 +349,6 @@
+@@ -528,12 +502,6 @@ impl SolverClient {
  
      pub fn kill_tree(&mut self) {
          self.cleaned_up = true;
@@ -63,6 +88,8 @@
          let _ = self.child.kill();
          let _ = self.child.wait();
      }
+diff --git a/runner/src/evaluator.rs b/runner/src/evaluator.rs
+index e9cc9f3..2ec6963 100644
 --- a/runner/src/evaluator.rs
 +++ b/runner/src/evaluator.rs
 @@ -1,5 +1,5 @@
@@ -72,7 +99,7 @@
  use serde::{Deserialize, Serialize};
  use serde_json::Value;
  use std::collections::{BTreeMap, HashSet};
-@@ -406,7 +406,7 @@
+@@ -412,7 +412,7 @@ pub fn run_benchmark(cfg: &RunConfig) -> Result<BenchmarkReport> {
  
      let meta = ReportMeta {
          schema_version: "1.0.0".to_string(),
@@ -81,9 +108,71 @@
          solver_id: cfg.solver_id.clone(),
          solver_label: cfg.solver_label.clone(),
          solver_name,
+diff --git a/runner/src/mission/dp.rs b/runner/src/mission/dp.rs
+index a5465eb..066e76b 100644
+--- a/runner/src/mission/dp.rs
++++ b/runner/src/mission/dp.rs
+@@ -1,5 +1,5 @@
+ use anyhow::{Result, anyhow};
+-use chrono::Utc;
++use chrono::{DateTime, Utc};
+ use serde::{Deserialize, Serialize};
+ use std::collections::{BTreeMap, HashMap};
+ use std::path::Path;
+@@ -654,7 +654,7 @@ pub fn evaluate_cosmic_sweep_dp(
+     let meta = CosmicDpMeta {
+         schema_version: "cosmic_dp_v1".to_string(),
+         scoring_rule,
+-        generated_at_utc: Utc::now().to_rfc3339(),
++        generated_at_utc: DateTime::<Utc>::from(std::time::SystemTime::now()).to_rfc3339(),
+         sweep_path: sweep_path.display().to_string(),
+         mission_dataset_path: mission_dataset_path.display().to_string(),
+         solver_id: sweep.meta.solver_id.clone(),
+diff --git a/runner/src/mission/engine.rs b/runner/src/mission/engine.rs
+index 918d537..ea77897 100644
+--- a/runner/src/mission/engine.rs
++++ b/runner/src/mission/engine.rs
+@@ -1,5 +1,5 @@
+ use anyhow::{Result, anyhow};
+-use chrono::Utc;
++use chrono::{DateTime, Utc};
+ use serde::{Deserialize, Serialize};
+ use serde_json::Value;
+ use std::collections::{BTreeMap, HashMap, HashSet};
+@@ -563,7 +563,7 @@ pub fn run_mission_benchmark(cfg: &MissionRunConfig) -> Result<MissionBenchmarkR
+     let meta = MissionReportMeta {
+         schema_version: "2.0.0".to_string(),
+         scoring_rule: ScoringRule::OfficialCn755V1,
+-        generated_at_utc: Utc::now().to_rfc3339(),
++        generated_at_utc: DateTime::<Utc>::from(std::time::SystemTime::now()).to_rfc3339(),
+         solver_id: cfg.solver_id.clone(),
+         solver_label: cfg.solver_label.clone(),
+         solver_name,
+diff --git a/runner/src/mission/sweep.rs b/runner/src/mission/sweep.rs
+index 106d5db..a252707 100644
+--- a/runner/src/mission/sweep.rs
++++ b/runner/src/mission/sweep.rs
+@@ -1,5 +1,5 @@
+ use anyhow::{Result, anyhow};
+-use chrono::Utc;
++use chrono::{DateTime, Utc};
+ use serde::{Deserialize, Serialize};
+ use serde_json::Value;
+ use std::collections::HashSet;
+@@ -499,7 +499,7 @@ pub fn run_cosmic_sweep(cfg: &CosmicSweepConfig) -> Result<CosmicSweepReport> {
+ 
+     let meta = CosmicSweepMeta {
+         schema_version: "cosmic_sweep_v1".to_string(),
+-        generated_at_utc: Utc::now().to_rfc3339(),
++        generated_at_utc: DateTime::<Utc>::from(std::time::SystemTime::now()).to_rfc3339(),
+         solver_id: cfg.solver_id.clone(),
+         solver_label: cfg.solver_label.clone(),
+         solver_name: hello_info.solver_name,
+diff --git a/runner/src/proc_monitor.rs b/runner/src/proc_monitor.rs
+index d1d63dd..328fd62 100644
 --- a/runner/src/proc_monitor.rs
 +++ b/runner/src/proc_monitor.rs
-@@ -135,82 +135,55 @@
+@@ -135,82 +135,55 @@ fn parse_proc_status(content: &str) -> (u64, u64, u32) {
      (rss_kib, hwm_kib, threads)
  }
  
@@ -123,15 +212,6 @@
 -            stats.insert(pid, parsed);
 -        }
 -    }
--
--    if !stats.contains_key(&root_pid) {
--        return TreeSnapshot::default();
--    }
--
--    let mut visited: HashSet<u32> = HashSet::new();
--    let mut queue: VecDeque<u32> = VecDeque::new();
--    visited.insert(root_pid);
--    queue.push_back(root_pid);
 +#[repr(C)]
 +#[derive(Default)]
 +struct MemoryCounters {
@@ -142,10 +222,9 @@
 +    rest: [usize; 6],
 +}
  
--    let mut snap = TreeSnapshot {
--        alive: true,
--        ..TreeSnapshot::default()
--    };
+-    if !stats.contains_key(&root_pid) {
+-        return TreeSnapshot::default();
+-    }
 +#[link(name = "kernel32")]
 +unsafe extern "system" {
 +    fn OpenProcess(access: u32, inherit: i32, pid: u32) -> isize;
@@ -154,6 +233,16 @@
 +    fn GetProcessTimes(process: isize, created: *mut u64, exited: *mut u64, kernel: *mut u64, user: *mut u64) -> i32;
 +}
  
+-    let mut visited: HashSet<u32> = HashSet::new();
+-    let mut queue: VecDeque<u32> = VecDeque::new();
+-    visited.insert(root_pid);
+-    queue.push_back(root_pid);
+-
+-    let mut snap = TreeSnapshot {
+-        alive: true,
+-        ..TreeSnapshot::default()
+-    };
+-
 -    while let Some(pid) = queue.pop_front() {
 -        snap.process_count += 1;
 -        if let Some(st) = stats.get(&pid) {
