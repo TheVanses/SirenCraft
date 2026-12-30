@@ -159,7 +159,7 @@ public sealed class SolveService(GameData data, Planner planner)
         return If(CraftAction.CarefulObservation, 3) + If(CraftAction.HeartAndSoul, 1) + If(CraftAction.QuickInnovation, 1);
     }
 
-    public bool CanSolve(int recipe) => Data.Recipes.TryGetValue(recipe, out var r) && (r.RequiredStatus == 0);
+    public bool CanSolve(int recipe) => Data.Recipes.ContainsKey(recipe);
 
     /// <summary>把建议整理成对外的格式。</summary>
     public SolveReply Reply(Recipe r, CraftSpec s, in CraftState st, Advice a, double thinkMs)
@@ -181,7 +181,6 @@ public sealed class SolveService(GameData data, Planner planner)
         var key = q with { State = null, Delineations = null, InitialQuality = 0 };
         if (_known.TryGetValue(key, out var hit)) return hit;
         if (!Data.Recipes.TryGetValue(q.Recipe, out var r)) throw new ArgumentException($"没有配方 {q.Recipe}");
-        if (r.RequiredStatus != 0) throw new ArgumentException("需要制作设施状态的配方还没有模拟");
         if (q.Level is < 1 or > 200 || q.Craftsmanship < 1 || q.Control < 0 || q.Cp < 0) throw new ArgumentException("人物属性不对");
         if (q.Depth is < 0 or > 3) throw new ArgumentException("depth 应在 0～3");
         if (q.GoodChance is < 0 or > 0.9) throw new ArgumentException("goodChance 应在 0～0.9");

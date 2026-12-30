@@ -38,7 +38,7 @@ public sealed record Recipe
     public required int MissionSeconds { get; init; }
     /// <summary>必须装备着才能制作的物品，多为肝武任务指定的主手工具；0 表示没有</summary>
     public required int RequiredItem { get; init; }
-    /// <summary>身上必须有的状态（部落任务的制作设施）；0 表示没有</summary>
+    /// <summary>身上必须有的状态（部落任务的制作设施）；0 表示没有。状态不加属性，只把配方等级压到不高于自己</summary>
     public required int RequiredStatus { get; init; }
     /// <summary>收藏品只到第二档、第一档时，奖励是最高档的百分之几；0 表示查不到</summary>
     public required (int Mid, int Low) TierWorth { get; init; }
@@ -139,9 +139,12 @@ public sealed class GameData
         TierWorth = (r.Int("tier2_worth"), r.Int("tier1_worth")),
     };
 
-    /// <summary>配方实际使用的等级表行。会缩放的配方按人物等级换行，耐久基准固定 80。</summary>
+    /// <summary>
+    /// 配方实际使用的等级表行。会缩放的配方按人物等级换行，耐久基准固定 80。
+    /// 要制作设施的配方，状态说明写着“配方等级会降至与自身等级相同”；这些配方都在 18 级以内，等级表每级一行。
+    /// </summary>
     public RecipeLevel LevelRow(Recipe r, int crafterLevel) => r.MaxAdjustLevel == 0
-        ? RecipeLevels[r.RecipeLevel]
+        ? RecipeLevels[r.RequiredStatus != 0 ? Math.Min(r.RecipeLevel, Math.Max(crafterLevel, 1)) : r.RecipeLevel]
         : RecipeLevels[_levelAdjust[Math.Clamp(crafterLevel, 1, r.MaxAdjustLevel)]] with { Durability = 80 };
 
     public Consumable FindConsumable(string text, bool potion)

@@ -17,7 +17,7 @@ static class SelfTest
     /// <param name="only">只跑这一组，不填就全跑</param>
     public static int Run(GameData data, string? only = null)
     {
-        foreach (var (name, test) in new (string, Action)[] { ("Tables", () => Tables(data)), ("Presets", () => Presets(data)), ("Rules", () => Rules()), ("AllRecipes", () => AllRecipes(data)), ("Fuzz", () => Fuzz(data)), ("Known", () => Known(data)), ("LastMiracle", () => LastMiracle(data)), ("Tracker", () => Tracker(data)), ("Service", () => Service(data)), ("Live", () => Live(data)), ("Mission", () => Mission(data)), ("Sharing", () => Sharing(data)), ("Hurried", () => Hurried(data)), ("Auto", () => Auto(data)), ("Records", () => Records(data)), ("Materials", () => Materials(data)) })
+        foreach (var (name, test) in new (string, Action)[] { ("Tables", () => Tables(data)), ("Presets", () => Presets(data)), ("Rules", () => Rules()), ("AllRecipes", () => AllRecipes(data)), ("Facility", () => Facility(data)), ("StatNeeds", () => StatNeeds(data)), ("Fuzz", () => Fuzz(data)), ("Known", () => Known(data)), ("LastMiracle", () => LastMiracle(data)), ("Tracker", () => Tracker(data)), ("Service", () => Service(data)), ("Live", () => Live(data)), ("Mission", () => Mission(data)), ("Sharing", () => Sharing(data)), ("Hurried", () => Hurried(data)), ("Auto", () => Auto(data)), ("Records", () => Records(data)), ("Materials", () => Materials(data)) })
             if (only == null || name.Equals(only, StringComparison.OrdinalIgnoreCase)) test();
         Check("有东西可测", _passed > 0, only == null ? "" : $"没有叫 {only} 的一组");
         Console.WriteLine($"自检：通过 {_passed}，失败 {_failed}");
@@ -28,7 +28,7 @@ static class SelfTest
     private static void Tracker(GameData data)
     {
         var rng = new Rng(20261229);
-        var recipes = data.Recipes.Values.Where(r => r.RequiredStatus == 0).ToArray();
+        var recipes = data.Recipes.Values.ToArray();
         int steps = 0, unknown = 0, hidden = 0, blind = 0, rounded = 0, misread = 0;
         for (var i = 0; i < 4000; i++)
         {
@@ -88,7 +88,7 @@ static class SelfTest
     private static void Known(GameData data)
     {
         var rng = new Rng(20261230);
-        var recipes = data.Recipes.Values.Where(r => r.RequiredStatus == 0).ToArray();
+        var recipes = data.Recipes.Values.ToArray();
         int steps = 0, wrong = 0;
         var used = new HashSet<CraftAction>();
         for (var i = 0; i < 6000; i++)
@@ -711,6 +711,55 @@ static class SelfTest
                 if (!ok && bad++ < 5) Console.WriteLine($"  异常配方 {r.Id} {r.Name} 难度{s.MaxProgress} 品质{s.MaxQuality} 耐久{s.MaxDurability} 最低{s.MinimumQuality} 档位{s.Tiers} 初期{s.InitialQuality}");
             }
         Check($"全部配方 × 配装 {seen} 组可建立", bad == 0, $"异常 {bad}");
+    }
+
+    /// <summary>要制作设施的配方：等级够的人和普通配方一样；等级不够的，配方降到自己的等级。</summary>
+    private static void Facility(GameData data)
+    {
+        var all = data.Recipes.Values.Where(r => r.RequiredStatus != 0).ToArray();
+        var service = new SolveService(data, new Planner(ValueNet.Load(Path.Combine(data.Directory, "solver", "expert.net"))));
+        Check("要制作设施的配方都能求解", all.Length > 0 && all.All(r => service.CanSolve(r.Id) && service.Solve(new SolveRequest { Recipe = r.Id, Level = 50, Craftsmanship = 300, Control = 280, Cp = 300 }).Ok));
+        Check("等级够时配方不变", all.All(r => data.LevelRow(r, 100) == data.RecipeLevels[r.RecipeLevel] && data.LevelRow(r, r.RecipeLevel) == data.RecipeLevels[r.RecipeLevel]));
+        Check("等级不够时降到自己的等级", all.All(r => Enumerable.Range(1, r.RecipeLevel).All(n => data.LevelRow(r, n).Level == n)));
+        Check("别的配方不降级", data.Recipes.Values.Where(r => r.RequiredStatus == 0 && r.MaxAdjustLevel == 0).All(r => data.LevelRow(r, 1) == data.RecipeLevels[r.RecipeLevel]));
+    }
+
+    /// <summary>反推属性：给出的够用，开不了工的不算，换上的食药确实更好。</summary>
+    private static void StatNeeds(GameData data)
+    {
+        var planner = new Planner(ValueNet.Load(Path.Combine(data.Directory, "solver", "expert.net")));
+        var r = data.Recipes[36988];
+        var low = new Stats(5100, 4700, 620);
+        StatTrial? Build(Stats s, int least)
+        {
+            if (s.Craftsmanship < least) return null;
+            var made = CraftFactory.Create(data, r, Crafter.FromTotal(s, 100, false));
+            CraftSpec With(double good) => made.With(SolveService.WithGoodChance(made.ConditionOdds, good));
+            var spec = With(SolveService.UsualGoodChance);
+            var goal = spec.Goal(r);
+            return new(spec, With(SolveService.RealGoodChance), new Advisor(planner, r, spec, goal), new Advisor(planner, r, spec, goal, depth: 1), Simulator.Initial(spec), goal);
+        }
+        var news = new List<StatNews>();
+        var finder = new StatFinder(s => Build(s, 0), 0.95, news.Add);
+        var now = finder.Measure(low);
+        Check("现在的属性不够稳", now.Rate < 0.95, $"{now.Rate:P1}");
+        var need = finder.Find(StatKind.All, low);
+        Check("三项一起加能找到够用的", need.Enough && need.Rate >= 0.95 && need.To.Control > low.Control && need.To.CP > low.CP, $"{need}");
+        // 换一批球色也要够：各局的球色如果串在一起，这里会差很多
+        int ok = 0; const int games = 400;
+        var t = Build(need.To, 0)!;
+        for (var i = 0; i < games; i++)
+        {
+            var rng = new Rng((ulong)i * 7 + 99991);
+            var st = t.Start;
+            while (!Simulator.IsFinished(t.Real, st) && t.Advisor.Decide(st) is var a && a != CraftAction.None) st = Simulator.Step(t.Real, st, a, ref rng);
+            if (Simulator.Outcome(t.Real, st) == CraftOutcome.Completed && st.Quality >= t.Goal) ok++;
+        }
+        Check("换一批球色复测也够", ok >= games * 0.92, $"{ok}/{games}");
+        Check("报告了进度", news.Count > 0 && news.All(n => n.Games > 0 && n.Reached <= n.Games) && news.Any(n => n.Sure));
+        Check("开不了工时不算达标", new StatFinder(s => Build(s, 5200), 0.95).Measure(low) == (0, 0));
+        var foods = finder.Foods(data.Consumables, low, null, null);
+        Check("换食药的结果是真吃得到的数", foods.Count > 0 && foods.All(f => f.Total == StatFinder.Total(low, f.Food, f.Potion) && f.Total != low && f.Enough == f.Rate >= 0.95));
     }
 
     private static void Fuzz(GameData data)
