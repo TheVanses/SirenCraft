@@ -96,6 +96,7 @@ public static class Text
         ActionError.NoChargesLeft => "次数已用完或效果仍在持续",
         ActionError.InnovationActive => "改革状态下不能使用",
         ActionError.RecipeNotEligible => "该配方不能使用",
+        ActionError.Banned => "已设为不使用",
         _ => e.ToString(),
     };
 }

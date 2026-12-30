@@ -73,4 +73,6 @@ public enum ActionError : byte
     InnovationActive,
     /// <summary>该配方不能用工匠的神速技巧</summary>
     RecipeNotEligible,
+    /// <summary>设成了不用</summary>
+    Banned,
 }

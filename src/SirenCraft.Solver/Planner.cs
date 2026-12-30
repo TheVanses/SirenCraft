@@ -196,6 +196,15 @@ public sealed class Planner(ValueNet net)
     private Estimate Expect(CraftSpec s, in CraftState a, int depth, int width)
         => Simulator.IsFinished(s, a) ? Value(s, a) : Average(s, a, depth, Math.Min(width, Inner));
 
+    /// <summary>指定用某个动作，往后看 <paramref name="depth"/> 层的价值。各动作用同样的深度比较才公平，<see cref="Search"/> 只展开粗估靠前的几个。</summary>
+    public Estimate Judge(CraftSpec s, in CraftState st, CraftAction a, int depth = 2, int width = 6)
+    {
+        if (depth <= 1) return ValueOf(s, st, a);
+        if (KeepsCondition(s, a)) return Combine(a, 1, Search(s, Simulator.Apply(s, st, a, true, st.Condition), depth, width, a).Estimate, default);
+        var p = (float)Simulator.SuccessRate(st, a);
+        return Combine(a, p, Expect(s, After(s, st, a, true), depth - 1, width), p < 1 ? Expect(s, After(s, st, a, false), depth - 1, width) : default);
+    }
+
     /// <summary>值得考虑的动作：去掉不能用的，和明显没有意义的（重复上增益、耐久几乎满时修理等）。</summary>
     public static int Candidates(CraftSpec s, in CraftState state, ref Actions list, CraftAction previous = CraftAction.None)
     {
@@ -214,7 +223,7 @@ public sealed class Planner(ValueNet net)
         {
             ref readonly var info = ref ActionInfo.Of(a);
             int cost = a is CraftAction.StandardTouch or CraftAction.AdvancedTouch ? Simulator.CPCost(st, a) : pliant ? (info.CP + 1) / 2 : info.CP;
-            if (s.Level >= info.Level && cp >= cost) list[n++] = a;
+            if (s.Level >= info.Level && cp >= cost && !s.IsBanned(a)) list[n++] = a;
         }
 
         // 专心致志不占作业次数也不会过期，等到真要用时再开不会更差

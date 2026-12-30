@@ -25,6 +25,10 @@ public sealed class CraftSpec
     public int MaterialMiracleCharges { get; init; }
     public int SteadyHandCharges { get; init; }
 
+    /// <summary>不许用的技能，第 n 位对应编号为 n 的 <see cref="CraftAction"/>。人物会不会由等级、专家、掌握决定，这里是会但不想用。</summary>
+    public ulong Banned { get; init; }
+    public bool IsBanned(CraftAction a) => (Banned >> (int)a & 1) != 0;
+
     public RuleOptions Rules { get; init; } = RuleOptions.Default;
 
     /// <summary>
@@ -57,13 +61,13 @@ public sealed class CraftSpec
 
     /// <summary>只换列出的条件，其余不变。<paramref name="goal"/> 是要达到的品质，低于它算没达标。</summary>
     public CraftSpec With(double[]? odds = null, RuleOptions? rules = null, int? goal = null, int? maxProgress = null, int? maxQuality = null, int? maxDurability = null,
-        int? miracles = null, int? steadyHands = null, (CraftSpec Goal, float Gain)[]? ladder = null) => new()
+        int? miracles = null, int? steadyHands = null, (CraftSpec Goal, float Gain)[]? ladder = null, ulong? banned = null) => new()
     {
         MaxProgress = maxProgress ?? MaxProgress, MaxQuality = maxQuality ?? MaxQuality, MaxDurability = maxDurability ?? MaxDurability, MaxCP = MaxCP,
         BaseProgress = BaseProgress, BaseQuality = BaseQuality, Level = Level, MinimumQuality = goal ?? MinimumQuality, Tiers = Tiers, InitialQuality = InitialQuality,
         Expert = Expert, Specialist = Specialist, ManipulationUnlocked = ManipulationUnlocked, TrainedEyeAllowed = TrainedEyeAllowed, GoodMultiplier = GoodMultiplier,
         MaterialMiracleCharges = miracles ?? MaterialMiracleCharges, SteadyHandCharges = steadyHands ?? SteadyHandCharges, Rules = rules ?? Rules,
-        Ladder = ladder,
+        Ladder = ladder, Banned = banned ?? Banned,
         GoodReturnsToNormal = !Expert || (rules ?? Rules).ExpertGoodReturnsToNormal, ConditionOdds = odds ?? ConditionOdds,
     };
 

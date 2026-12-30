@@ -30,12 +30,12 @@ public static class Simulator
         CP = (short)s.MaxCP,
         Quality = Math.Min(s.InitialQuality, s.MaxQuality),
         Condition = Condition.Normal,
-        TrainedPerfectionReady = s.Level >= ActionInfo.Of(CraftAction.TrainedPerfection).Level,
-        HeartAndSoulReady = s.Specialist && s.Level >= ActionInfo.Of(CraftAction.HeartAndSoul).Level,
-        QuickInnovationLeft = (byte)(s.Specialist && s.Level >= ActionInfo.Of(CraftAction.QuickInnovation).Level ? 1 : 0),
-        CarefulObservationLeft = (byte)(s.Specialist && s.Level >= ActionInfo.Of(CraftAction.CarefulObservation).Level ? 3 : 0),
-        MaterialMiracleLeft = (byte)s.MaterialMiracleCharges,
-        SteadyHandLeft = (byte)s.SteadyHandCharges,
+        TrainedPerfectionReady = s.Level >= ActionInfo.Of(CraftAction.TrainedPerfection).Level && !s.IsBanned(CraftAction.TrainedPerfection),
+        HeartAndSoulReady = s.Specialist && s.Level >= ActionInfo.Of(CraftAction.HeartAndSoul).Level && !s.IsBanned(CraftAction.HeartAndSoul),
+        QuickInnovationLeft = (byte)(s.Specialist && s.Level >= ActionInfo.Of(CraftAction.QuickInnovation).Level && !s.IsBanned(CraftAction.QuickInnovation) ? 1 : 0),
+        CarefulObservationLeft = (byte)(s.Specialist && s.Level >= ActionInfo.Of(CraftAction.CarefulObservation).Level && !s.IsBanned(CraftAction.CarefulObservation) ? 3 : 0),
+        MaterialMiracleLeft = (byte)(s.IsBanned(CraftAction.MaterialMiracle) ? 0 : s.MaterialMiracleCharges),
+        SteadyHandLeft = (byte)(s.IsBanned(CraftAction.SteadyHand) ? 0 : s.SteadyHandCharges),
     };
 
     public static CraftOutcome Outcome(CraftSpec s, in CraftState st)
@@ -54,6 +54,8 @@ public static class Simulator
             return ActionError.CraftFinished;
         if (s.Level < ActionInfo.Of(a).Level)
             return ActionError.LevelTooLow;
+        if (s.IsBanned(a))
+            return ActionError.Banned;
 
         var error = a switch
         {

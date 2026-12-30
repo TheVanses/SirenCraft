@@ -89,9 +89,22 @@ public sealed class ValueNet
         return p[Bias4] + Dot(h3, p.Slice(Weight4, Narrow));
     }
 
-    // 以下长度都是 8 的倍数
+    // 以下长度都是 8 的倍数。浏览器（WebAssembly）只有 128 位向量，256 位要靠模拟，慢好几倍，所以分两条路
     public static void AddScaled(Span<float> to, ReadOnlySpan<float> from, float by)
     {
+        if (!Vector256.IsHardwareAccelerated)
+        {
+            ref var d = ref MemoryMarshal.GetReference(to);
+            ref var g = ref MemoryMarshal.GetReference(from);
+            var m = Vector128.Create(by);
+            var n = (nuint)Math.Min(to.Length, from.Length);
+            for (nuint i = 0; i + 8 <= n; i += 8)
+            {
+                (Vector128.LoadUnsafe(ref d, i) + Vector128.LoadUnsafe(ref g, i) * m).StoreUnsafe(ref d, i);
+                (Vector128.LoadUnsafe(ref d, i + 4) + Vector128.LoadUnsafe(ref g, i + 4) * m).StoreUnsafe(ref d, i + 4);
+            }
+            return;
+        }
         var t = MemoryMarshal.Cast<float, Vector256<float>>(to);
         var f = MemoryMarshal.Cast<float, Vector256<float>>(from);
         var b = Vector256.Create(by);
@@ -101,6 +114,21 @@ public sealed class ValueNet
 
     public static float Dot(ReadOnlySpan<float> a, ReadOnlySpan<float> b)
     {
+        if (!Vector256.IsHardwareAccelerated)
+        {
+            ref var p = ref MemoryMarshal.GetReference(a);
+            ref var q = ref MemoryMarshal.GetReference(b);
+            var n = (nuint)Math.Min(a.Length, b.Length);
+            Vector128<float> t0 = default, t1 = default, t2 = default, t3 = default;
+            for (nuint i = 0; i + 16 <= n; i += 16)
+            {
+                t0 += Vector128.LoadUnsafe(ref p, i) * Vector128.LoadUnsafe(ref q, i);
+                t1 += Vector128.LoadUnsafe(ref p, i + 4) * Vector128.LoadUnsafe(ref q, i + 4);
+                t2 += Vector128.LoadUnsafe(ref p, i + 8) * Vector128.LoadUnsafe(ref q, i + 8);
+                t3 += Vector128.LoadUnsafe(ref p, i + 12) * Vector128.LoadUnsafe(ref q, i + 12);
+            }
+            return Vector128.Sum(t0 + t1 + (t2 + t3));
+        }
         var x = MemoryMarshal.Cast<float, Vector256<float>>(a);
         var y = MemoryMarshal.Cast<float, Vector256<float>>(b);
         Vector256<float> s0 = default, s1 = default, s2 = default, s3 = default;
@@ -116,6 +144,12 @@ public sealed class ValueNet
 
     private static void Relu(Span<float> v)
     {
+        if (!Vector256.IsHardwareAccelerated)
+        {
+            ref var d = ref MemoryMarshal.GetReference(v);
+            for (nuint i = 0; i + 4 <= (nuint)v.Length; i += 4) Vector128.Max(Vector128.LoadUnsafe(ref d, i), Vector128<float>.Zero).StoreUnsafe(ref d, i);
+            return;
+        }
         var x = MemoryMarshal.Cast<float, Vector256<float>>(v);
         for (var i = 0; i < x.Length; i++)
             x[i] = Vector256.Max(x[i], Vector256<float>.Zero);

@@ -50,6 +50,14 @@ public static class Encoder
         NextSturdy, NextGood, NextPoor, NextNormal, Observations, Heart, Quick, Finishers, MiracleLeft, SteadyLeft, SteadyHand, Odds, StrongGood, Unlocks;
     /// <summary>技能解锁或效率提高的等级，取自技能表；人物等级每过一个就多点亮一格。</summary>
     private static readonly int[] UnlockLevels = [.. ActionInfo.All.ToArray().Select(a => (int)a.Level).Concat([31, 63, 82, 86, 94]).Where(l => l > 1).Distinct().Order()];
+    /// <summary>这一级学会的技能全都设成了不用：当作还没学会，网络才不会指望它们。</summary>
+    private static bool Gone(CraftSpec s, int level)
+    {
+        var any = false;
+        foreach (ref readonly var a in ActionInfo.All)
+            if (a.Level == level) { if (!s.IsBanned(a.Action)) return false; any = true; }
+        return any;
+    }
     private static readonly int ManipulationLevel = ActionInfo.Of(CraftAction.Manipulation).Level;
     private const int MaxCharges = 4;
     private const float OddsScale = 4;
@@ -89,7 +97,8 @@ public static class Encoder
         for (var i = 0; i < UnlockLevels.Length && s.Level >= UnlockLevels[i]; i++)
         {
             // 掌握要做任务才能学会，没学就不点亮它那一格
-            if (UnlockLevels[i] == ManipulationLevel && !s.ManipulationUnlocked) continue;
+            if (UnlockLevels[i] == ManipulationLevel && (!s.ManipulationUnlocked || s.IsBanned(CraftAction.Manipulation))) continue;
+            if (s.Banned != 0 && Gone(s, UnlockLevels[i])) continue;
             index[n] = Unlocks + i; weight[n++] = 1;
         }
         return n;
