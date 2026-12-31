@@ -14,8 +14,8 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 RESULTS = os.path.join(HERE, "..", "..", "results")
 BROWSERS = [r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", r"C:\Program Files\Google\Chrome\Application\chrome.exe"]
-OLD, NEW = "1229", "1230"
-WHO = f"SirenCraft{NEW} 是现在的版本，{OLD} 是 2026-12-29 的旧版。两版遇到的球色和随机数完全一样。"
+OLD, NEW, NOW = "1229", "1230", "1231"
+WHO = f"{OLD} 是 2026-12-29 的旧版，{NEW} 是 12-30 的。各版遇到的球色和随机数完全一样。现在的版本是 {NOW}，网络和 {NEW} 是同一份，这 45 题每一局的结果也相同。"
 GEARS = {"pen_fp_sp_175": "禁断 食药 专家", "pen_fp_ns_150": "禁断 食药", "unm_fp_sp_150": "不禁断 食药 专家", "pen_no_ns_150": "禁断 不吃食药"}
 GREY, WHITE, GREEN = "#9aa3b5", "#ffffff", "#4fc08d"
 CSS = """
@@ -170,9 +170,9 @@ def progress(d):
     text(374, f"程序改动，主要是把握低于四成才求稳，以前是八成：{line:+.2f}")
     text(400, f"重新训练的网络：{net:+.2f}")
     k = min(d.keys, key=lambda k: d.rate(b, [k]) - d.rate(a, [k]))
-    hard = [r for r in read(os.path.join(RESULTS, "missions.tsv")) if r["kind"] == "超难"]
+    hard = [r for r in mission_rows() if r["kind"] == "超难"]
     score = {(r["version"], r["gear"], r["mission"]): float(r["score"]) for r in hard}
-    g, n = min({(r["gear"], r["mission"]) for r in hard}, key=lambda x: score[(NEW, *x)] - score[(OLD, *x)])
+    g, n = min({(r["gear"], r["mission"]) for r in hard if r["version"] == OLD}, key=lambda x: score[(NEW, *x)] - score[(OLD, *x)])
     reward = [mean([float(r["reward"]) for r in gear_rows(20, s)]) * 100 for s in (OLD, NEW)]
     text(440, "代价", True)
     text(468, f"{len(d.keys)} 题里降得最多的是{d.label(k)[1]}：{d.rate(a, [k]):.1f} → {d.rate(b, [k]):.1f}（±{d.error([k]):.1f}{'，在误差以内' if d.rate(a, [k]) - d.rate(b, [k]) <= d.error([k]) else ''}）")
@@ -180,6 +180,11 @@ def progress(d):
     text(520, f"装备低 20 级时，平均奖励略少：{reward[0]:.1f} → {reward[1]:.1f}")
     page("进步", f"{OLD} → {NEW}：全部 {len(d.keys)} 题 {d.rate(a, d.keys):.1f}% → {d.rate(b, d.keys):.1f}%", f"达标率（%），每题 {d.games} 局。± 是 95% 误差，涨幅没超过误差的不标绿",
          f'<svg width="1312" height="536" overflow="visible">{"".join(out)}</svg>', [WHO], 741)
+
+
+def mission_rows():
+    """限定技能按最优分法算的那些"""
+    return [r for r in read(os.path.join(RESULTS, "missions.tsv")) if r["policy"] == "dp_optimal"]
 
 
 def gear_rows(level, version):
@@ -205,23 +210,25 @@ def gear():
 
 def missions():
     """宇宙探索任务：3 个超难看平均分，7 个标准看金星率"""
-    rows = read(os.path.join(RESULTS, "missions.tsv"))
+    rows = mission_rows()
     gears = [(g, name, "1.75 倍主手" if g.endswith("175") else "1.5 倍主手") for g, name in GEARS.items()]
     pick = lambda s, g, hard, key: [float(r[key]) for r in rows if r["version"] == s and r["gear"] == g and (r["kind"] == "超难") == hard]
+    versions = ((NOW, GREEN), (NEW, WHITE), (OLD, GREY))
     out = []
     for x0, title, hard, key, scale, text in ((190, "3 个超难任务，平均每次得分", True, "score", 18000, "{:.0f}"), (800, "7 个标准任务，金星率（%）", False, "gold", 100, "{:.1f}")):
         out.append(f'<text x="{x0}" y="18" fill="#eef0f4" font-size="17" font-weight="650">{title}</text>')
         for i, (g, _, _) in enumerate(gears):
-            for j, (s, color) in enumerate(((NEW, WHITE), (OLD, GREY))):
-                v, y, bold = mean(pick(s, g, hard, key)), 44 + i * 82 + j * 27, 750 if j == 0 else 400
-                out.append(f'<rect x="{x0}" y="{y}" width="{400 * v / scale:.1f}" height="19" rx="3" fill="{color}"/><text x="{x0 + 400 * v / scale + 10:.1f}" y="{y + 15}" fill="{"#fff" if j == 0 else "#c3c8d2"}" font-size="15.5" font-weight="{bold}">{text.format(v)}</text>')
+            for j, (s, color) in enumerate(versions):
+                v, y = mean(pick(s, g, hard, key)), 40 + i * 104 + j * 26
+                out.append(f'<rect x="{x0}" y="{y}" width="{400 * v / scale:.1f}" height="18" rx="3" fill="{color}"/><text x="{x0 + 400 * v / scale + 10:.1f}" y="{y + 15}" fill="{"#fff" if j == 0 else "#c3c8d2"}" font-size="15.5" font-weight="{750 if j == 0 else 400}">{text.format(v)}</text>')
     for i, (_, a, b) in enumerate(gears):
-        out.append(f'<text x="0" y="{60 + i * 82}" fill="#dfe3ea" font-size="15.5">{a}</text><text x="0" y="{82 + i * 82}" fill="#9ba1ad" font-size="14">{b}</text>')
-    out.append(legend(7, 392))
-    top = [mean(pick(s, "pen_fp_ns_150", True, "score")) for s in (OLD, NEW)]
-    page("任务分", f"宇宙探索超难任务：{top[0]:.0f} → {top[1]:.0f} 分", f"禁断加食药、非专家、1.5 倍主手那档。每种情况 {rows[0]['games']} 局",
-         f'<svg width="1312" height="405" overflow="visible">{"".join(out)}</svg>',
-         ["分数按国服 7.55 的任务计分和限时规则算。限定技能怎么分给每一件，由评测程序算出最好的分法，所以这是理论上限，不是实机成绩。", WHO], 660)
+        out.append(f'<text x="0" y="{70 + i * 104}" fill="#dfe3ea" font-size="15.5">{a}</text><text x="0" y="{92 + i * 104}" fill="#9ba1ad" font-size="14">{b}</text>')
+    for i, (s, color) in enumerate(versions):
+        out.append(f'<circle cx="{7 + i * 150}" cy="474" r="6.5" fill="{color}"/><text x="{21 + i * 150}" y="479" fill="#c3c8d2" font-size="15">SirenCraft{s}</text>')
+    page("任务分", "宇宙探索任务：三版对比", f"每种情况 {rows[0]['games']} 局，各版遇到的球色和随机数完全一样",
+         f'<svg width="1312" height="488" overflow="visible">{"".join(out)}</svg>',
+         [f"{NOW} 没有重新训练，网络和 {NEW} 是同一份，涨的分来自超难任务的参数调整：宁可少满几件，也要在限时里多做几件。标准任务的打法没变。",
+          "分数按国服 7.55 的任务计分和限时规则算。限定技能怎么分给每一件，由评测程序算出最好的分法，所以这是理论上限，不是实机成绩。"], 745)
 
 
 if __name__ == "__main__":
