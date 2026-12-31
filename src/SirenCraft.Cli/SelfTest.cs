@@ -17,7 +17,7 @@ static class SelfTest
     /// <param name="only">只跑这一组，不填就全跑</param>
     public static int Run(GameData data, string? only = null)
     {
-        foreach (var (name, test) in new (string, Action)[] { ("Tables", () => Tables(data)), ("Presets", () => Presets(data)), ("Rules", () => Rules()), ("AllRecipes", () => AllRecipes(data)), ("Facility", () => Facility(data)), ("StatNeeds", () => StatNeeds(data)), ("Fuzz", () => Fuzz(data)), ("Known", () => Known(data)), ("LastMiracle", () => LastMiracle(data)), ("Tracker", () => Tracker(data)), ("Service", () => Service(data)), ("Live", () => Live(data)), ("Mission", () => Mission(data)), ("Sharing", () => Sharing(data)), ("Hurried", () => Hurried(data)), ("Auto", () => Auto(data)), ("Records", () => Records(data)), ("Materials", () => Materials(data)), ("Tunings", () => Tunings(data)), ("Macro", () => Macro(data)) })
+        foreach (var (name, test) in new (string, Action)[] { ("Tables", () => Tables(data)), ("Skills", () => Skills(data)), ("Presets", () => Presets(data)), ("Rules", () => Rules()), ("AllRecipes", () => AllRecipes(data)), ("Facility", () => Facility(data)), ("StatNeeds", () => StatNeeds(data)), ("Fuzz", () => Fuzz(data)), ("Known", () => Known(data)), ("LastMiracle", () => LastMiracle(data)), ("Tracker", () => Tracker(data)), ("Service", () => Service(data)), ("Live", () => Live(data)), ("Mission", () => Mission(data)), ("Sharing", () => Sharing(data)), ("Hurried", () => Hurried(data)), ("Auto", () => Auto(data)), ("Records", () => Records(data)), ("Materials", () => Materials(data)), ("Tunings", () => Tunings(data)), ("Macro", () => Macro(data)) })
             if (only == null || name.Equals(only, StringComparison.OrdinalIgnoreCase)) test();
         Check("有东西可测", _passed > 0, only == null ? "" : $"没有叫 {only} 的一组");
         Console.WriteLine($"自检：通过 {_passed}，失败 {_failed}");
@@ -727,6 +727,95 @@ static class SelfTest
         }
         foreach (var (id, kind, _) in data.Suite)
             Check($"代表配方 {id}", data.Recipes.TryGetValue(id, out var r) && r.Kind == kind);
+    }
+
+    /// <summary>模拟器里的技能效果和客户端的技能说明逐项比。效果随等级变的，每一段的头尾两级都比。</summary>
+    private static void Skills(GameData data)
+    {
+        var known = ActionInfo.All.ToArray().ToDictionary(i => i.GameId);
+        foreach (var a in data.Actions)
+            Check($"模拟器里没有“{a.Name}”", known.ContainsKey(a.Id), $"编号 {a.Id}，{a.Level} 级，制作力 {a.CP}：新技能，要先写进模拟器");
+        var path = Path.Combine(data.Directory, "action_effects.tsv");
+        if (!File.Exists(path)) { Console.WriteLine("没有 action_effects.tsv，技能效果没有核对"); return; }
+        var lines = File.ReadAllLines(path);
+        var head = lines[0].Split('\t');
+        var rows = lines.Skip(1).Select(l => head.Zip(l.Split('\t')).ToDictionary(x => x.First, x => x.Second)).GroupBy(r => uint.Parse(r["id"])).ToDictionary(g => g.Key, g => g.ToArray());
+        var top = Math.Max(100, data.RecipeLevels.Max(r => r.Level));
+        foreach (var (id, info) in known)
+        {
+            if (!rows.TryGetValue(id, out var parts)) { Check($"{info.Name} 有说明", false); continue; }
+            for (var i = 0; i < parts.Length; i++)
+            {
+                var r = parts[i];
+                if (r["text"] == "") { Check($"{info.Name} 有说明", false, "说明是空的，没法核对"); break; }
+                foreach (var level in new[] { int.Parse(r["level"]), i + 1 < parts.Length ? int.Parse(parts[i + 1]["level"]) - 1 : top }.Distinct())
+                    foreach (var (key, label, ours) in Effects(info, level))
+                        if (ours != r[key]) Check($"{info.Name} {label}", false, $"（{level} 级）模拟器 {(ours == "" ? "没有" : ours)}，客户端 {(r[key] == "" ? "没写" : r[key])}：{r["text"]}");
+                        else _passed++;
+            }
+        }
+    }
+
+    /// <summary>实际用一下这个技能，量出它的效果。写法和 action_effects.tsv 一致：没有这种效果就是空。</summary>
+    private static IEnumerable<(string Key, string Label, string Value)> Effects(ActionInfo info, int level)
+    {
+        var a = info.Action;
+        var s = new CraftSpec
+        {
+            MaxProgress = 1000000, MaxQuality = 1000000, MaxDurability = 80, MaxCP = 700, BaseProgress = 100, BaseQuality = 100, Level = level, Specialist = true, TrainedEyeAllowed = true,
+            MaterialMiracleCharges = 1, SteadyHandCharges = 1, ConditionOdds = [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], GoodReturnsToNormal = true,
+        };
+        static string Some(double v) => v == 0 ? "" : v.ToString("0.##");
+        CraftState After(CraftState x, CraftAction b) => Simulator.Apply(s, x, b, true, Condition.Normal);
+        var st = Simulator.Initial(s) with { Durability = 30, CP = 300 };
+        var done = After(st, a);
+        int quality = Simulator.QualityGain(s, st, a), progress = Simulator.ProgressGain(s, st, a), wear = Simulator.DurabilityCost(st, a);
+        bool touch = info.Has(ActionTraits.Quality), work = touch || progress > 0;
+
+        yield return ("progress", "制作效率", Some(progress));
+        yield return ("quality", "加工效率", quality == s.MaxQuality ? "max" : Some(quality));
+        if (a != CraftAction.TrainedEye) yield return ("durability", "耐久消耗", work || a == CraftAction.TrainedPerfection ? wear.ToString() : Some(wear));
+        yield return ("success", "成功率", work ? Some(Math.Round(Simulator.SuccessRate(st, a) * 100)) : "");
+        yield return ("turns", "持续次数", Some(new[] { done.WasteNot, done.Manipulation, done.GreatStrides, done.Innovation, done.Veneration, done.MuscleMemory, done.FinalAppraisal, done.SteadyHand, done.Expedience }.Max()));
+        yield return ("seconds", "持续秒数", Some(done.MaterialMiracleMs / 1000.0));
+
+        // 增益的幅度：用之前和之后，同一个技能的进展、品质、耐久消耗差多少
+        var buffed = done with { InnerQuiet = 0, Condition = Condition.Normal };
+        double Change(Func<CraftState, int> f) => Math.Abs(100.0 * f(buffed) / f(st) - 100);
+        // 快速改革的说明只写了附加改革，幅度看改革那一条
+        if (a != CraftAction.QuickInnovation) yield return ("percent", "增益幅度", Some(Math.Max(Change(x => Simulator.DurabilityCost(x, CraftAction.BasicTouch)),
+            Math.Max(Change(x => Simulator.ProgressGain(s, x, CraftAction.CarefulSynthesis)), Change(x => Simulator.QualityGain(s, x, CraftAction.BasicTouch))))));
+
+        var linked = Enum.GetValues<Combo>().Min(c => Simulator.CPCost(st with { Combo = c }, a));
+        yield return ("combo_cp", "连击制作力", linked == info.CP ? "" : linked.ToString());
+        if (info.Has(ActionTraits.Specialist) || a == CraftAction.TrainedPerfection)
+        {
+            var (n, x) = (0, st);
+            for (; n < 10 && Simulator.Check(s, x, a) == ActionError.None; n++) x = After(x, a) with { Innovation = 0 };
+            yield return ("uses", "可用次数", n.ToString());
+        }
+
+        // 掌握是之后每次作业恢复，多做一次观察再看
+        var rested = After(done, CraftAction.Observe).Durability - done.Durability;
+        var gained = done.Durability - st.Durability + wear;
+        yield return ("restore_durability", "恢复耐久", gained > 0 && After(st with { Durability = 5 }, a).Durability == s.MaxDurability ? "max" : Some(gained > 0 ? gained : rested));
+        yield return ("restore_cp", "恢复制作力", Some(done.CP - st.CP + Simulator.CPCost(st, a)));
+        if (touch && level >= 11)
+        {
+            int Quiet(Combo c) => After(st with { InnerQuiet = 3, Combo = c }, a).InnerQuiet - 3;
+            var blessing = a == CraftAction.ByregotsBlessing;
+            yield return ("inner_quiet", "内静多加", blessing ? "" : Some(Quiet(Combo.None) - 1));
+            yield return ("combo_inner_quiet", "连击内静多加", blessing ? "" : Some(Enum.GetValues<Combo>().Max(Quiet) - Quiet(Combo.None)));
+            // 内静本身每档另加 10%，除掉它剩下的就是效率
+            int Efficiency(int quiet) => (int)Math.Round(Simulator.QualityGain(s, st with { InnerQuiet = (byte)quiet }, a) / (1 + quiet / 10.0));
+            if (a != CraftAction.TrainedEye)
+            {
+                yield return ("per_inner_quiet", "每档内静加的效率", Some((Efficiency(5) - Efficiency(0)) / 5.0));
+                yield return ("max_efficiency", "最大效率", Efficiency(10) == Efficiency(0) ? "" : Some(Efficiency(10)));
+            }
+        }
+        // 任务技能占不占作业次数，说明里没写
+        if (!info.Has(ActionTraits.Mission)) yield return ("free", "不占作业次数", info.Has(ActionTraits.Free) ? "1" : "0");
     }
 
     private static void Presets(GameData data)
