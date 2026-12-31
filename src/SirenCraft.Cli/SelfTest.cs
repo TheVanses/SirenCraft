@@ -17,11 +17,89 @@ static class SelfTest
     /// <param name="only">只跑这一组，不填就全跑</param>
     public static int Run(GameData data, string? only = null)
     {
-        foreach (var (name, test) in new (string, Action)[] { ("Tables", () => Tables(data)), ("Presets", () => Presets(data)), ("Rules", () => Rules()), ("AllRecipes", () => AllRecipes(data)), ("Facility", () => Facility(data)), ("StatNeeds", () => StatNeeds(data)), ("Fuzz", () => Fuzz(data)), ("Known", () => Known(data)), ("LastMiracle", () => LastMiracle(data)), ("Tracker", () => Tracker(data)), ("Service", () => Service(data)), ("Live", () => Live(data)), ("Mission", () => Mission(data)), ("Sharing", () => Sharing(data)), ("Hurried", () => Hurried(data)), ("Auto", () => Auto(data)), ("Records", () => Records(data)), ("Materials", () => Materials(data)), ("Tunings", () => Tunings(data)) })
+        foreach (var (name, test) in new (string, Action)[] { ("Tables", () => Tables(data)), ("Presets", () => Presets(data)), ("Rules", () => Rules()), ("AllRecipes", () => AllRecipes(data)), ("Facility", () => Facility(data)), ("StatNeeds", () => StatNeeds(data)), ("Fuzz", () => Fuzz(data)), ("Known", () => Known(data)), ("LastMiracle", () => LastMiracle(data)), ("Tracker", () => Tracker(data)), ("Service", () => Service(data)), ("Live", () => Live(data)), ("Mission", () => Mission(data)), ("Sharing", () => Sharing(data)), ("Hurried", () => Hurried(data)), ("Auto", () => Auto(data)), ("Records", () => Records(data)), ("Materials", () => Materials(data)), ("Tunings", () => Tunings(data)), ("Macro", () => Macro(data)) })
             if (only == null || name.Equals(only, StringComparison.OrdinalIgnoreCase)) test();
         Check("有东西可测", _passed > 0, only == null ? "" : $"没有叫 {only} 的一组");
         Console.WriteLine($"自检：通过 {_passed}，失败 {_failed}");
         return _failed == 0 ? 0 : 1;
+    }
+
+    /// <summary>算宏：品质上限不能低估，不然会扔掉好路线；防黑球的保底和已知的最好结果对得上。</summary>
+    private static void Macro(GameData data)
+    {
+        var rng = new Rng(20261231);
+        var recipes = data.Recipes.Values.Where(r => r.RequiredStatus == 0).ToArray();
+        int low = 0, looked = 0, macros = 0, same = 0, other = 0;
+        for (var i = 0; i < 60; i++)
+        {
+            var r = recipes[(int)(rng.NextDouble() * recipes.Length)];
+            CraftSpec s;
+            try { s = CraftFactory.Create(data, r, Crafter.FromTotal(new(4000 + (int)(rng.NextDouble() * 1800), 3900 + (int)(rng.NextDouble() * 1700), 400 + (int)(rng.NextDouble() * 380)), 100, i % 4 == 3)); } catch (NotSupportedException) { continue; }
+            if (s.MaxQuality == 0 || s.TrainedEyeAllowed) continue;
+            var start = Simulator.Initial(s);
+            foreach (var black in new[] { false, true })
+            {
+                var bound = new MacroBound(s, start, black);
+                var exact = new MacroExact(s, start, black, bound);
+                if (exact.Sweep(s.MaxQuality, -1, 20, 60) is { } good) Follow(s, start, black, bound, good);
+                for (var k = 0; k < 300; k++)
+                {
+                    var (st, path) = (start, new List<CraftAction>());
+                    while (!Simulator.IsFinished(s, st) && path.Count < 50)
+                    {
+                        var can = ActionInfo.All.ToArray().Where(a => MacroSolver.Certain(s, st, a.Action)).ToArray();
+                        if (can.Length == 0) break;
+                        path.Add(can[(int)(rng.NextDouble() * can.Length)].Action);
+                        st = Simulator.Apply(s, st, path[^1], true, Condition.Normal);
+                    }
+                    // 宇宙稳手和秘诀精确搜索不用
+                    if (path.Contains(CraftAction.SteadyHand)) continue;
+                    if (!path.Exists(a => a is CraftAction.FinalAppraisal or CraftAction.TricksOfTheTrade))
+                    {
+                        same++;
+                        var (now, at) = (start, new MacroSolver.Low(start.Quality, MacroSolver.Low.Never, MacroSolver.Low.Never));
+                        foreach (var a in path) { if (black) at = at.After(s, now, a); now = Simulator.Apply(s, now, a, true, Condition.Normal); if (!black) at = new(now.Quality, MacroSolver.Low.Never, MacroSolver.Low.Never); }
+                        if (exact.Replay(path) != (now.Progress, now.Durability, now.CP, at)) { other++; if (other < 4) Console.WriteLine($"{r.Name} {string.Join(' ', path)}：{exact.Replay(path)}，应为 {(now.Progress, now.Durability, now.CP, at)}"); }
+                    }
+                    if (st.Progress >= s.MaxProgress) Follow(s, start, black, bound, path);
+                }
+            }
+        }
+        Check("查表的规则和模拟器一样", other == 0 && same > 2000, $"{same} 条里有 {other} 条不一样");
+        Check("上限没有低估过", low == 0, $"{looked} 处里有 {low} 处");
+        Check("上限测到了足够多的宏", macros > 500, $"只有 {macros} 条");
+
+        // 宫廷爱人咏咒指环，初期品质 5140：最坏时最多保住 19966（和 raphael-rs 算出来的一样），不防时能满
+        var ring = CraftFactory.Create(data, data.Recipes[37910], Crafter.FromTotal(new(5702, 5707, 780), 100, false));
+        var from = Simulator.Initial(ring); from.Quality = 5140;
+        foreach (var (black, want) in new[] { (true, 19966), (false, 21200) })
+        {
+            var table = new MacroBound(ring, from, black);
+            Check("上限不低于已知最好的", table.Most(from, from.Quality, int.MaxValue, int.MaxValue) >= want);
+            var path = new MacroExact(ring, from, black, table).Sweep(ring.MaxQuality, -1, 1000, 60);
+            var plan = path == null ? null : new MacroSolver(null!, ring, from, black).Run(path);
+            Check("算宏走得完", plan != null && plan.End.Progress >= ring.MaxProgress);
+            var got = plan == null ? 0 : black ? plan.Worst : plan.End.Quality;
+            Check(black ? "防黑球接近最好" : "不防时做满", got <= want && got >= want * .985, $"{got}，最好 {want}");
+        }
+
+        void Follow(CraftSpec s, CraftState st, bool black, MacroBound bound, IReadOnlyList<CraftAction> path)
+        {
+            var now = new MacroSolver.Low(st.Quality, MacroSolver.Low.Never, MacroSolver.Low.Never);
+            var tops = new List<float>();
+            foreach (var a in path)
+            {
+                tops.Add(bound.Most(st, now.Normal, now.Excellent, now.Poor));
+                var to = Simulator.Apply(s, st, a, true, Condition.Normal);
+                now = black ? now.After(s, st, a) : new(to.Quality, MacroSolver.Low.Never, MacroSolver.Low.Never);
+                if (black) to.Quality = now.Min;
+                st = to;
+            }
+            if (s.Specialist) return;
+            macros++; looked += tops.Count;
+            // 单精度累加，留一点点余地
+            low += tops.Count(t => Math.Min(t, s.MaxQuality) < st.Quality - 1);
+        }
     }
 
     /// <summary>插件只看得到界面上的数值：随机制作，检查能否由前后两次画面认出技能，并还原看不到的部分。</summary>

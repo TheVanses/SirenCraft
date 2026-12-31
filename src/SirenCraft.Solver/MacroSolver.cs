@@ -13,18 +13,19 @@ public sealed record MacroPlan(CraftAction[] Actions, CraftState End, int Worst,
 
 /// <summary>算到哪了，全是实际发生的事。</summary>
 /// <param name="Goal">正在试能不能做到的品质</param>
-/// <param name="Step">这一轮搜到第几步</param>
+/// <param name="Step">这一轮搜到第几步；<paramref name="Exact"/> 时是这一轮算完了百分之几</param>
 /// <param name="Width">这一轮每步留多少个局面</param>
 /// <param name="Seen">到现在一共估过多少个局面</param>
 /// <param name="Failed">试过、没做到的最低品质；0 是还没有</param>
 /// <param name="Best">手上最好的一条</param>
 /// <param name="Most">这一轮最多几步</param>
-public sealed record MacroProgress(int Round, int Goal, int Step, int Width, long Seen, int Failed, MacroPlan? Best, int Most);
+/// <param name="Exact">这一轮是不是在用精确搜索</param>
+public sealed record MacroProgress(int Round, int Goal, int Step, int Width, long Seen, int Failed, MacroPlan? Best, int Most, bool Exact = false);
 
 /// <summary>
 /// 算宏。宏看不到球色，所以只走必定成功的技能，按通常球色推演，不指望高品质。
 /// 普通配方里最高品质之后必出低品质，加工减半；<paramref name="guard"/> 打开时按它出在最坏的位置来算品质，撞上也够。
-/// 做法是束搜索：逐步展开，用价值网络排序，留下最有希望的一批；找到后再逐个试着删减。
+/// 先用 <see cref="MacroExact"/> 找品质最高的；能达标时，再用价值网络引路的束搜索找更快的。找到后再逐个试着删减。
 /// </summary>
 public sealed class MacroSolver(Planner planner, CraftSpec spec, CraftState? start = null, bool guard = false)
 {
@@ -40,7 +41,7 @@ public sealed class MacroSolver(Planner planner, CraftSpec spec, CraftState? sta
     private long _last;
 
     /// <summary>到这一步为止最少有多少品质，按现在是通常、最高品质、低品质分开记。</summary>
-    private readonly record struct Low(int Normal, int Excellent, int Poor)
+    public readonly record struct Low(int Normal, int Excellent, int Poor)
     {
         public const int Never = int.MaxValue;
         public int Min => Math.Min(Normal, Math.Min(Excellent, Poor));
@@ -91,11 +92,26 @@ public sealed class MacroSolver(Planner planner, CraftSpec spec, CraftState? sta
     /// <param name="floor">给了就要品质最高的：没到 <paramref name="goal"/> 但至少有这么多的也收。不给就只要达标里最快的</param>
     public MacroPlan? Reach(int goal, int width, int most = 60, int? floor = null)
     {
+        if (!guard || !_black) return Search(goal, width, most, floor, null);
+        // 估值网络是按会出好球练的，总觉得后面还能补回来，防黑球时分不出好坏。告诉它不出好球就准得多；0 和 5% 各有长短，都试。
+        // 只求快的时候，原来的也试
+        MacroPlan? top = floor == null ? Search(goal, width, most, floor, null) : null;
+        foreach (var good in Dry)
+            if (Search(goal, width, most, floor, good) is { } p && (top == null || (floor != null && Counts(p) != Counts(top) ? Counts(p) > Counts(top) : p.Seconds < top.Seconds))) top = p;
+        return top;
+    }
+
+    private static readonly double[] Dry = [0, .05];
+
+    /// <param name="good">估值时当作高品质有多常见；不给就按配方原来的</param>
+    private MacroPlan? Search(int goal, int width, int most, int? floor, double? good)
+    {
         var richest = floor != null;
         var least = floor ?? goal;
         _round++; _most = most;
         var s = spec.With(goal: goal);
         var track = guard && _black;
+        var seenAs = good is { } g ? s.With(SolveService.WithGoodChance(s.ConditionOdds, g)) : s;
         var levels = new List<Node[]> { new[] { new Node(_start, new(_start.Quality, Low.Never, Low.Never), -1, CraftAction.None, 0, 0) } };
         (int Level, int Parent, CraftAction Action, int Quality, float Seconds)? best = null;
         Tell(goal, 0, width, true);
@@ -137,7 +153,7 @@ public sealed class MacroSolver(Planner planner, CraftSpec spec, CraftState? sta
                     // 步数只有第一步才影响能用什么；同一个局面留用时短的
                     var key = to with { Step = 2 };
                     if (seen.TryGetValue(key, out var at)) { if (next[at].Seconds > seconds) next[at] = next[at] with { Low = low, Parent = i, Action = a, Seconds = seconds, Score = next[at].Score + 0.0008f * (next[at].Seconds - seconds) }; continue; }
-                    var e = planner.Value(s, to);
+                    var e = planner.Value(seenAs, to);
                     _seen++;
                     seen[key] = next.Count;
                     next.Add(new(to, low, i, a, seconds, e.Value - 0.0008f * (seconds + e.Seconds)));
@@ -156,11 +172,11 @@ public sealed class MacroSolver(Planner planner, CraftSpec spec, CraftState? sta
         return Trim(richest ? Counts(plan) : goal, plan);
     }
 
-    private void Tell(int goal, int step, int width, bool always = false)
+    private void Tell(int goal, int step, int width, bool always = false, bool exact = false)
     {
         if (_report == null || !always && Stopwatch.GetElapsedTime(_last).TotalMilliseconds < 80) return;
         _last = Stopwatch.GetTimestamp();
-        _report(new(_round, goal, step, width, _seen, _failed, _best, _most));
+        _report(new(_round, goal, step, width, _seen, _failed, _best, _most, exact));
     }
 
     /// <summary>逐个试着删掉或换成更快的技能，仍然达标就留下。</summary>
@@ -244,17 +260,30 @@ public sealed class MacroSolver(Planner planner, CraftSpec spec, CraftState? sta
     }
 
     /// <summary>
-    /// 达到 <paramref name="top"/> 就给最快的；达不到就找品质最高的：先二分出大概的位置，再放宽搜索从那里往上爬。
+    /// 达到 <paramref name="top"/> 就给最快的；达不到就给品质最高的。
     /// 每找到更好的都会报出来，中途停下也有得用。
     /// </summary>
     public MacroPlan? Solve(int top, int lowest, int width = 400, int most = 60, Action<MacroProgress>? progress = null)
     {
         _report = progress;
         top = Math.Min(top, spec.MaxQuality);
-        if (Reach(top, width, most) is { } hit) return Take(hit);
+        // 手机内存小：上限表放不下就用粗一点的，再放不下就不用精确搜索，走原来的办法
+        MacroBound? bound = null;
+        foreach (var coarse in new[] { 3, 6, 12 })
+            try { bound = new MacroBound(spec, _start, guard && _black, coarse); break; } catch (OutOfMemoryException) { }
+        // 任务里的宇宙稳手、低级配方的神速技巧，精确搜索不会用，上限也没算进去
+        var plain = bound != null && spec.SteadyHandCharges == 0 && spec.MaterialMiracleCharges == 0 && !spec.TrainedEyeAllowed;
+        Exact();
+        // 能达标：精确搜索只顾品质，网络引路的往往步数更少，再试一次，留快的
+        if (_best != null && Counts(_best) >= top || !plain)
+        {
+            if (Reach(top, width, most) is { } hit && (_best == null || Counts(_best) < top || hit.Seconds < _best.Seconds)) Take(hit);
+            if (_best != null && Counts(_best) >= top) return _best;
+        }
         _failed = top;
-        if (Reach(lowest, width, most) is not { } first) return null;
-        Take(first);
+        if (plain) return _best;
+        // 剩下的看专家和任务的技能还能不能再加一点
+        if (_best == null) { if (Reach(lowest, width, most) is not { } first) return null; Take(first); }
         // 估值网络会照着目标安排节奏，目标定高定低走出来的路线不一样，所以换着目标试，每次都留下品质最高的
         var near = Math.Max(10, spec.MaxQuality / 200);
         while (_failed - Counts(_best!) > near)
@@ -271,6 +300,27 @@ public sealed class MacroSolver(Planner planner, CraftSpec spec, CraftState? sta
             if (Counts(_best!) >= goal) step *= 2; else { _failed = Math.Min(_failed, goal); step /= 2; }
         }
         return _best;
+
+        // 先窄后宽：窄的零点几秒就有结果，宽的接着改进；一轮里没扔过够得到的局面，就已经是最好的
+        void Exact()
+        {
+            if (bound == null) return;
+            var exact = new MacroExact(spec, _start, guard && _black, bound);
+            foreach (var wide in new[] { width / 4, width * 5 / 2, width * 10 })
+            {
+                var have = _best == null ? lowest - 1 : Counts(_best);
+                if (have >= top) return;
+                _round++; _most = most;
+                Tell(top, 0, wide, true, true);
+                try
+                {
+                    if (exact.Sweep(top, have, wide, most, (done, seen) => { _seen += seen; Tell(top, done, wide, exact: true); }) is { } path && Run(path) is { } p) Take(Trim(Counts(p), p));
+                }
+                // 放宽到内存不够就停在这一轮，手上的照样能用
+                catch (OutOfMemoryException) when (_best != null) { return; }
+                if (exact.Complete) return;
+            }
+        }
 
         MacroPlan Take(MacroPlan p) { _best = p; Tell(Counts(p), p.Actions.Length, 0, true); return p; }
     }
