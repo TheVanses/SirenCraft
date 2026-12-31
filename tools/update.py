@@ -6,7 +6,7 @@
   --force            数据没有变化也补练
   --net 文件         不补练，直接拿这张网来考
   --keep-net         只更新数据，不补练也不换网
-  --skills-checked   技能有变化时会停下；模拟器改好、列出的变化都看过以后，加这个继续
+  --skills-checked   技能有变化时会停下；列出的变化都看过、该改的规则改好以后，加这个继续
   --commit 提交号    用指定的数据版本，默认最新
   --work 目录        中间文件放哪，默认 .update（可以随时删）
   --dry-run          走完全部流程，但最后不替换
@@ -253,9 +253,15 @@ def swap(source, names, backup):
         shutil.copy2(os.path.join(source, name), os.path.join(DATA, name))
 
 
-def build(*projects):
+trial = False  # 编译出来的程序里打包的是不是还没换上的新数据
+
+
+def build(*projects, data=None):
+    """技能数值和满级打包在程序里：data 填新数据的目录，就按新数据试算。每次都从头编译，免得留着上一份数据。"""
+    global trial
+    trial = data is not None
     for p in projects:
-        code, out = run("dotnet", "build", os.path.join(ROOT, p), "-c", "Release", "-v", "q", "--nologo")
+        code, out = run("dotnet", "build", os.path.join(ROOT, p), "-c", "Release", "-v", "q", "--nologo", "--no-incremental", *([f"-p:SkillData={os.path.abspath(data)}"] if data else []))
         if code:
             raise Stop(f"{p} 编译失败：\n" + "\n".join(sorted({x for x in out if "error" in x})[:5]))
 
@@ -305,15 +311,18 @@ def main():
         return 0
     lost = [r["name"] for r in rows(DATA, "actions.tsv") if r["id"] not in {x["id"] for x in rows(data, "actions.tsv")}]
     if lost and not o.skills_checked:
-        raise Stop(f"这些技能没有了：{'、'.join(lost)}。先在模拟器里停用，或者改成新编号，再加 --skills-checked 跑一遍")
+        raise Stop(f"这些技能没有了：{'、'.join(lost)}。确实删掉了就加 --skills-checked 再跑，求解器会自动不用它；只是换了编号的话，先改 ActionInfo.cs 里的编号")
 
-    build("src/SirenCraft.Cli", "tools/train")
+    build("src/SirenCraft.Cli", "tools/train", data=data)
     ok, out = selftest(data)
     say(f"- 新数据自检：{out[-1] if out else '没有输出'}")
+    for line in out:
+        if line.startswith("求解器还不会用"):
+            say(f"- **{line}**")
     if not ok:
         raise Stop("自检没通过，规则或技能可能改了，要先改代码：\n" + "\n".join([x for x in out if x.startswith("失败")] or out[-6:])[:2000])
     if skills and not o.skills_checked:
-        raise Stop("技能的数值都对得上，但上面这些变化里可能有数值以外的规则。逐条看过、该改的改完，再加 --skills-checked 跑一遍")
+        raise Stop("数值会自动跟着新数据走，但上面这些变化里可能有数值以外的规则，也可能有新技能，这些要改模拟器。逐条看过、该改的改完，再加 --skills-checked 跑一遍；新技能没写进去也能更新，只是求解器不会用")
 
     replace = [n for n in GENERATED + ["condition_odds.tsv"] if changed or n == "version.json"]
     passed = False
@@ -342,6 +351,7 @@ def main():
     say("- 网络：" + ("没退步，换上新网" if passed else "保留旧网"))
     if o.dry_run:
         say("- 试运行，实际没有替换")
+        build("src/SirenCraft.Cli", "tools/train")
     elif changed or passed or not fresh:
         backup = os.path.join(ROOT, "backup", f"{current['game_version'][:10]}-{datetime.datetime.now():%Y%m%d-%H%M%S}")
         swap(data, replace, backup)
@@ -373,5 +383,7 @@ if __name__ == "__main__":
     except Stop as e:
         say(f"\n**停下，什么都没有替换。** {e}")
         result = 1
+        if trial:
+            build("src/SirenCraft.Cli", "tools/train")
     save_report()
     sys.exit(result)

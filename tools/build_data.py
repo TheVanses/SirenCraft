@@ -160,6 +160,7 @@ write("recipes.tsv", "id name item job number rlvl max_adjust_level difficulty_f
       "mission mission_action mission_charges ingredients patch "
       "required_item required_status mission_seconds tier2_worth tier1_worth".split(), out)
 print(dict(stat))
+top = max(rl[r[5]][0] for r in out)  # 有配方的最高等级就是现在的满级
 # 能放 HQ 的素材的名字，界面上提示该放哪几个 HQ 时用
 hq_items = sorted({int(x.split(":")[0]) for r in out for x in r[25].split(";") if x and x.endswith(":1")})
 write("items.tsv", ["id", "name"], [[i, name_of(i)] for i in hq_items])
@@ -319,5 +320,5 @@ write("manipulation_quests.tsv", [j.lower() for j in JOBS], [[next(int(r[0]) for
 with open(os.path.join(SRC, "SHA")) as f:
     sha, version = (f.read().split() + [""])[:2]
 json.dump({"source": "thewakingsands/ffxiv-datamining-cn", "commit": sha, "game_version": version,
-           "recipes": stat["全部"], "expert": stat["高难"], "specialist": stat["限定专家"]},
+           "top_level": top, "recipes": stat["全部"], "expert": stat["高难"], "specialist": stat["限定专家"]},
           open(os.path.join(OUT, "version.json"), "w"), indent=2)
