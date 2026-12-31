@@ -81,6 +81,31 @@ public sealed class Planner(ValueNet net)
         if (a.Durability <= 0) return default;
         // 任何球色下一次"制作"就能做完
         if (a.Quality >= s.MinimumQuality && (s.MaxProgress - a.Progress) * 100L <= s.BaseProgress * 100L) return Finish;
+        // 估值只由网络、条件和局面决定（步数不参与），同一个局面在一次搜索里会出现好几遍，记下来就不用重算
+        var k = default(Known);
+        k.State = a with { Step = 0 };
+        k.Spec = s; k.Net = Net;
+        ref var w = ref Unsafe.As<CraftState, ulong>(ref k.State);
+        var h = (ulong)(uint)s.Serial;
+        for (var i = 0; i < StateWords; i++) h = (h ^ Unsafe.Add(ref w, i)) * 0x9E3779B97F4A7C15 is var m ? m ^ m >> 32 : 0;
+        ref var slot = ref (_known ??= new Known[1 << KnownBits])[(int)(h >> 7) & (1 << KnownBits) - 1];
+        if (slot.Spec == s && slot.Net == Net && slot.State == k.State) return slot.Estimate;
+        var e = Ask(s, a);
+        k.Estimate = e;
+        slot = k;
+        return e;
+    }
+
+    /// <summary>算过的一个局面。每个线程一张固定大小的表，约 256 KB，位置冲突就覆盖</summary>
+    private struct Known { public CraftSpec? Spec; public ValueNet? Net; public CraftState State; public Estimate Estimate; }
+    private const int KnownBits = 12;
+    private static readonly int StateWords = Unsafe.SizeOf<CraftState>() / 8;
+    [ThreadStatic] private static Known[]? _known;
+
+    /// <summary>让网络估一次。</summary>
+    [SkipLocalsInit]
+    private Estimate Ask(CraftSpec s, in CraftState a)
+    {
         Span<int> index = stackalloc int[Encoder.MaxActive];
         Span<float> weight = stackalloc float[Encoder.MaxActive];
         var n = Encoder.Encode(s, a, index, weight);

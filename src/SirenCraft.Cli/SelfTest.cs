@@ -218,6 +218,24 @@ static class SelfTest
             if (Simulator.Outcome(s, st) == CraftOutcome.Completed) finished++;
         }
         Console.WriteLine($"求解接口：{data.Suite.Count} 个代表配方各做一次，做成 {finished}");
+        // 收藏品低于最低档算没做成：选"做完就行"、自己填的目标太低，都要至少做到最低档
+        var (low, sold) = (0, 0);
+        foreach (var r in data.Recipes.Values.Where(r => r.Collectable && r.RequiredQuality == 0).OrderBy(r => r.Id).Where((_, i) => i % 50 == 0))
+            foreach (var request in new[] { new SolveRequest { Goal = Aim.Finish }, new SolveRequest { Quality = 1 } })
+            {
+                var (_, s, advisor) = service.Prepare(request with { Recipe = r.Id, Craftsmanship = 5700, Control = 5600, Cp = 650 });
+                var (st, rng) = (Simulator.Initial(s), new Rng((ulong)r.Id));
+                while (!Simulator.IsFinished(s, st) && st.Step < 200) st = Simulator.Step(s, st, advisor.Decide(st), ref rng);
+                sold++;
+                if (Simulator.Outcome(s, st) == CraftOutcome.BelowRequirement) low++;
+            }
+        Check("收藏品至少做到最低档", low == 0 && sold > 0, $"{low}/{sold}");
+        foreach (var level in new[] { 20, 60, 70, 89, 90, 100 })
+        {
+            var r = data.Recipes.Values.First(r => !r.ExpertFlag && r.CanHq && data.RecipeLevels[r.RecipeLevel].Level == level);
+            double Good(double given) => service.Prepare(new() { Recipe = r.Id, Level = level, Craftsmanship = 5700, Control = 5600, Cp = 650, GoodChance = given }).Spec.ConditionOdds[(int)Condition.Good];
+            Check($"{level} 级普通配方的高品质概率", Good(0) == SolveService.UsualGoodChance && Good(0.3) == 0.3, $"{Good(0)}");
+        }
         Parallel.For(0, 200, i => Check2(service, i));
         static void Check2(SolveService x, int i)
         {

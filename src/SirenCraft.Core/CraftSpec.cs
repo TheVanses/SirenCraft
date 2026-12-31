@@ -3,6 +3,10 @@ namespace SirenCraft.Core;
 /// <summary>一次制作的全部固定条件：配方、人物属性、制作状态概率。创建后不变，可多线程共用。</summary>
 public sealed class CraftSpec
 {
+    private static int _count;
+    /// <summary>每个实例一个号，查缓存用</summary>
+    public readonly int Serial = Interlocked.Increment(ref _count);
+
     public required int MaxProgress { get; init; }
     public required int MaxQuality { get; init; }
     public required int MaxDurability { get; init; }

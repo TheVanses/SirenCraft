@@ -14,7 +14,7 @@ public enum Aim
     Best,
     /// <summary>只冲最高目标</summary>
     Top,
-    /// <summary>不管品质，做完就行</summary>
+    /// <summary>不管品质，做完就行。收藏品低于最低档算没做成，所以至少做到最低档</summary>
     Finish,
 }
 
@@ -127,8 +127,8 @@ public sealed class SolveService(GameData data, Planner planner)
     };
 
     /// <summary>
-    /// 90 级以上普通配方出高品质的概率，求解时假设的值。实机记录是 12% 左右（见 <see cref="RealGoodChance"/>），
-    /// 在真实 12% 下，按 18% 和按 12% 求解的满分率差不多，所以求解不跟着改。
+    /// 普通配方出高品质的概率，求解时假设的值。90 级以上实机记录是 12% 左右（见 <see cref="RealGoodChance"/>），90 级以下没有记录。
+    /// 真实是 12% 时，按 18% 比按 25% 求解的 HQ 率高 2 个百分点左右；真实是 25% 时 HQ 率不变，只有装备很差时满品质少几个点，所以都按 18%。
     /// </summary>
     public const double UsualGoodChance = 0.18;
 
@@ -187,14 +187,13 @@ public sealed class SolveService(GameData data, Planner planner)
         if (q.Depth is < 0 or > 3) throw new ArgumentException("depth 应在 0～3");
         if (q.GoodChance is < 0 or > 0.9) throw new ArgumentException("goodChance 应在 0～0.9");
         var s = CraftFactory.Create(Data, r, Crafter.FromTotal(new(q.Craftsmanship, q.Control, q.Cp), q.Level, q.Specialist, q.Manipulation, q.EnhancedGood));
-        var good = q.GoodChance > 0 ? q.GoodChance : Data.LevelRow(r, q.Level).Level >= 90 ? UsualGoodChance : 0;
-        if (good > 0 && !s.Expert) s = s.With(WithGoodChance(s.ConditionOdds, good));
+        if (!s.Expert && s.ConditionOdds[(int)Condition.Good] > 0) s = s.With(WithGoodChance(s.ConditionOdds, q.GoodChance > 0 ? q.GoodChance : UsualGoodChance));
         if (_known.Count > 256) _known.Clear();
         return _known[key] = (r, s, AdvisorFor(q, r, s));
     }
 
     public Advisor AdvisorFor(SolveRequest q, Recipe r, CraftSpec s)
-        => new(planner, r, s, q.Goal == Aim.Finish ? r.RequiredQuality : q.Quality > 0 ? Math.Clamp(q.Quality, Math.Min(r.RequiredQuality, s.MaxQuality), s.MaxQuality) : s.Goal(r), depth: q.Depth, topOnly: q.Goal != Aim.Best, tuning: q.Tuning);
+        => new(planner, r, s, q.Goal == Aim.Finish ? s.MinimumQuality : q.Quality > 0 ? Math.Clamp(q.Quality, Math.Min(s.MinimumQuality, s.MaxQuality), s.MaxQuality) : s.Goal(r), depth: q.Depth, topOnly: q.Goal != Aim.Best, tuning: q.Tuning);
 
     public SolveReply Solve(SolveRequest q)
     {

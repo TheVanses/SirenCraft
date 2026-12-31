@@ -145,7 +145,7 @@ public sealed partial class HintWindow : Window
         MenuItem Group(string text) { var g = new MenuItem { Header = text }; menu.Items.Add(g); return g; }
 
         var goal = Group("目标");
-        foreach (var (aim, text) in new[] { (Aim.Best, "自动：先冲最高，把握不够就退一档"), (Aim.Top, "只冲最高"), (Aim.Finish, "不管品质，做完就行") }) Item(goal, text, () => _settings.Goal == aim, () => _settings.Goal = aim);
+        foreach (var (aim, text) in new[] { (Aim.Best, "自动：先冲最高，把握不够就退一档"), (Aim.Top, "只冲最高"), (Aim.Finish, "做完就行，收藏品保最低档") }) Item(goal, text, () => _settings.Goal == aim, () => _settings.Goal = aim);
         var use = Group("专家技能（消耗图纸）");
         foreach (var (u, text) in new[] { (SpecialistUse.Always, "任何配方都用"), (SpecialistUse.ExpertRecipesOnly, "只在高难配方用"), (SpecialistUse.Never, "不用") }) Item(use, text, () => _settings.Specialist == u, () => _settings.Specialist = u);
         Item(menu, "求解参数…", null, () => { if (_tuning is not { IsLoaded: true }) (_tuning = new(_settings) { Icon = Icon }).Show(); _tuning.Activate(); });
