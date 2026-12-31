@@ -343,12 +343,19 @@ def main():
             raise Stop("对局程序出错")
         passed = code == 0
         if passed:
+            # 换之前先用新网自检：不过就只留旧网，新数据照常更新
             shutil.copy2(candidate, os.path.join(data, "solver/expert.net"))
-            replace.append("solver/expert.net")
+            passed, out = selftest(data)
+            say(f"- 新网自检：{out[-1] if out else '没有输出'}")
+            if passed:
+                replace.append("solver/expert.net")
+            else:
+                shutil.copy2(os.path.join(DATA, "solver/expert.net"), os.path.join(data, "solver/expert.net"))
+                say("\n".join([x for x in out if x.startswith("失败")][:5]) + f"\n- 对局没退步，但自检没过，先不换。新网留在 `{candidate}`，查清后加 --net 指定它再跑，不用重练")
 
     say("\n## 结果")
     say("- 数据：" + (f"更新到 {version}" if changed else "没有变化"))
-    say("- 网络：" + ("没退步，换上新网" if passed else "保留旧网"))
+    say("- 网络：" + ("没退步，自检也通过，换上新网" if passed else "保留旧网"))
     if o.dry_run:
         say("- 试运行，实际没有替换")
         build("src/SirenCraft.Cli", "tools/train")

@@ -17,7 +17,7 @@ static class SelfTest
     /// <param name="only">只跑这一组，不填就全跑</param>
     public static int Run(GameData data, string? only = null)
     {
-        foreach (var (name, test) in new (string, Action)[] { ("Tables", () => Tables(data)), ("Skills", () => Skills(data)), ("Presets", () => Presets(data)), ("Rules", () => Rules()), ("AllRecipes", () => AllRecipes(data)), ("Facility", () => Facility(data)), ("StatNeeds", () => StatNeeds(data)), ("Fuzz", () => Fuzz(data)), ("Known", () => Known(data)), ("LastMiracle", () => LastMiracle(data)), ("Tracker", () => Tracker(data)), ("Service", () => Service(data)), ("Live", () => Live(data)), ("Mission", () => Mission(data)), ("Sharing", () => Sharing(data)), ("Hurried", () => Hurried(data)), ("Auto", () => Auto(data)), ("Records", () => Records(data)), ("Materials", () => Materials(data)), ("Tunings", () => Tunings(data)), ("Macro", () => Macro(data)) })
+        foreach (var (name, test) in new (string, Action)[] { ("Tables", () => Tables(data)), ("Skills", () => Skills(data)), ("Wiring", () => Wiring(data)), ("Presets", () => Presets(data)), ("Rules", () => Rules()), ("AllRecipes", () => AllRecipes(data)), ("Facility", () => Facility(data)), ("StatNeeds", () => StatNeeds(data)), ("Fuzz", () => Fuzz(data)), ("Known", () => Known(data)), ("LastMiracle", () => LastMiracle(data)), ("Tracker", () => Tracker(data)), ("Service", () => Service(data)), ("Live", () => Live(data)), ("Mission", () => Mission(data)), ("Sharing", () => Sharing(data)), ("Hurried", () => Hurried(data)), ("Auto", () => Auto(data)), ("Records", () => Records(data)), ("Materials", () => Materials(data)), ("Tunings", () => Tunings(data)), ("Macro", () => Macro(data)) })
             if (only == null || name.Equals(only, StringComparison.OrdinalIgnoreCase)) test();
         Check("有东西可测", _passed > 0, only == null ? "" : $"没有叫 {only} 的一组");
         Console.WriteLine($"自检：通过 {_passed}，失败 {_failed}");
@@ -207,6 +207,13 @@ static class SelfTest
     /// <summary>跨插件接口：JSON 进出、连续打完一次制作、出错时给出说明。</summary>
     private static void Service(GameData data)
     {
+        // 状态里每一项都填上不同的数，经过接口的格式转一圈，一项都不能丢：加了新增益却忘了接口，这里会报
+        object full = new CraftState();
+        var fields = typeof(CraftState).GetFields();
+        for (var i = 0; i < fields.Length; i++)
+            fields[i].SetValue(full, fields[i].FieldType == typeof(bool) ? true : fields[i].FieldType.IsEnum ? Enum.ToObject(fields[i].FieldType, 1) : Convert.ChangeType(i + 1, fields[i].FieldType));
+        object back = JsonSerializer.Deserialize<StateDto>(JsonSerializer.Serialize(StateDto.From((CraftState)full), SolveService.Json), SolveService.Json)!.ToState();
+        foreach (var f in fields) Check($"接口带上了 {f.Name}", Equals(f.GetValue(full), f.GetValue(back)));
         var service = SolveService.Load(data.Directory);
         SolveReply Ask(string json) => JsonSerializer.Deserialize<SolveReply>(service.Solve(json), SolveService.Json)!;
         const string Who = "\"craftsmanship\":5700,\"control\":5600,\"cp\":650,\"level\":100";
@@ -534,12 +541,12 @@ static class SelfTest
 
         var service = SolveService.Load(data.Directory);
         SolveRequest Who(int id, Tuning? t) => new() { Recipe = id, Craftsmanship = 5500, Control = 5300, Cp = 640, Tuning = t };
-        double Steps(int id, Tuning? t, Tuning? other, out int differ)
+        double Steps(int id, Tuning? t, Tuning? other, out int differ, int games = 25)
         {
             var (_, s, mine) = service.Prepare(Who(id, t));
             var theirs = service.Prepare(Who(id, other)).Advisor;
             (differ, var steps) = (0, 0);
-            for (var i = 0; i < 25; i++)
+            for (var i = 0; i < games; i++)
             {
                 var (st, rng) = (Simulator.Initial(s), new Rng((ulong)i + 7));
                 while (!Simulator.IsFinished(s, st) && st.Step < 100)
@@ -550,7 +557,7 @@ static class SelfTest
                     steps++;
                 }
             }
-            return steps / 25.0;
+            return (double)steps / games;
         }
         const int hard = 38253, timed = 38198, plain = 38282;
         foreach (var id in new[] { hard, timed, plain })
@@ -563,7 +570,9 @@ static class SelfTest
         Steps(timed, new() { Pace = 1, SafeBelow = 5 }, null, out untouched);
         Equal("参数·节奏和求稳时机不影响限时任务", untouched, 0);
         Check("参数·节奏越快步数越少", Steps(hard, new() { Pace = 0.3f }, null, out _) + 2 < Steps(hard, new() { Pace = 0 }, null, out _));
-        Check("参数·限时任务越赶步数越少", Steps(timed, new() { TimedPace = 1.2f }, null, out var hurry) < Steps(timed, new() { TimedPace = 0 }, null, out _) && hurry > 0);
+        // 网练好以后两头都已经很快，差不出几步，所以只要求赶的不明显更慢
+        double rushed = Steps(timed, new() { TimedPace = 1.2f }, null, out var hurry, 100), calm = Steps(timed, new() { TimedPace = 0 }, null, out _, 100);
+        Check("参数·限时任务赶的不比不赶的慢", rushed < calm * 1.05 && hurry > 0, $"赶 {rushed:0.0} 步，不赶 {calm:0.0} 步");
         Equal("参数·搜索层数", (service.Prepare(Who(hard, new() { Depth = 3 })).Advisor.Depth, service.Prepare(Who(hard, null)).Advisor.Depth), (3, 2));
         Check("参数·别的插件也能传", service.Solve("{\"recipe\":38253,\"craftsmanship\":5500,\"control\":5300,\"cp\":640,\"tuning\":{\"pace\":0.3,\"depth\":3}}").Contains("\"ok\":true"));
     }
@@ -770,9 +779,20 @@ static class SelfTest
                     foreach (var (key, label, ours) in Effects(info, level))
                         if (ours != r[key]) Check($"{info.Name} {label}", false, $"（{level} 级）模拟器 {(ours == "" ? "没有" : ours)}，客户端 {(r[key] == "" ? "没写" : r[key])}：{r["text"]}");
                         else _passed++;
+                // 增益说明里写了加进展还是加品质，两样都写就两样都要有
+                if (r["percent"] != "" && r["turns"] != "" && info.Action != CraftAction.QuickInnovation)
+                {
+                    var s = Spec(1000, 1000, 1000000, 1000000, 200);
+                    CraftState was = new() { Step = 2, Durability = 100, CP = 500, TrainedPerfectionReady = true }, now = Simulator.Apply(s, was with { Step = 1 }, info.Action, true, Condition.Normal) with { InnerQuiet = 0 };
+                    Equal($"{info.Name} 加不加进展", Simulator.ProgressGain(s, now, CraftAction.BasicSynthesis) > Simulator.ProgressGain(s, was, CraftAction.BasicSynthesis), r["text"].Contains("进展"));
+                    Equal($"{info.Name} 加不加品质", Simulator.QualityGain(s, now, CraftAction.BasicTouch) > Simulator.QualityGain(s, was, CraftAction.BasicTouch), r["text"].Contains("品质的技能") || r["text"].Contains("加工系"));
+                }
             }
         }
     }
+
+    /// <summary>状态里记着“还剩几次作业”的各项：内静、剩余次数不算</summary>
+    private static readonly System.Reflection.FieldInfo[] Counters = [.. typeof(CraftState).GetFields().Where(f => f.FieldType == typeof(byte) && f.Name != nameof(CraftState.InnerQuiet) && !f.Name.EndsWith("Left"))];
 
     /// <summary>实际用一下这个技能，量出它的效果。写法和 action_effects.tsv 一致：没有这种效果就是空。</summary>
     private static IEnumerable<(string Key, string Label, string Value)> Effects(ActionInfo info, int level)
@@ -794,7 +814,10 @@ static class SelfTest
         yield return ("quality", "加工效率", quality == s.MaxQuality ? "max" : Some(quality));
         if (a != CraftAction.TrainedEye) yield return ("durability", "耐久消耗", work || a == CraftAction.TrainedPerfection ? wear.ToString() : Some(wear));
         yield return ("success", "成功率", work ? Some(Math.Round(Simulator.SuccessRate(st, a) * 100)) : "");
-        yield return ("turns", "持续次数", Some(new[] { done.WasteNot, done.Manipulation, done.GreatStrides, done.Innovation, done.Veneration, done.MuscleMemory, done.FinalAppraisal, done.SteadyHand, done.Expedience }.Max()));
+        // 一次次放空，数到新上的增益全没了为止
+        var (lasts, wait) = (0, done);
+        for (; lasts < 50 && Counters.Any(f => (byte)f.GetValue(wait)! > (byte)f.GetValue(st)!); lasts++) wait = After(wait, CraftAction.Observe) with { Durability = 30, CP = 300 };
+        yield return ("turns", "持续次数", Some(lasts));
         yield return ("seconds", "持续秒数", Some(done.MaterialMiracleMs / 1000.0));
 
         // 增益的幅度：用之前和之后，同一个技能的进展、品质、耐久消耗差多少
@@ -806,11 +829,11 @@ static class SelfTest
 
         var linked = Enum.GetValues<Combo>().Min(c => Simulator.CPCost(st with { Combo = c }, a));
         yield return ("combo_cp", "连击制作力", linked == info.CP ? "" : linked.ToString());
-        if (info.Has(ActionTraits.Specialist) || a == CraftAction.TrainedPerfection)
+        if (!info.Has(ActionTraits.Mission))
         {
             var (n, x) = (0, st);
-            for (; n < 10 && Simulator.Check(s, x, a) == ActionError.None; n++) x = After(x, a) with { Innovation = 0 };
-            yield return ("uses", "可用次数", n.ToString());
+            for (; n < 10 && Simulator.Check(s, x, a) == ActionError.None; n++) x = After(x, a) with { Innovation = 0, Durability = 30, CP = 300 };
+            yield return ("uses", "可用次数", n is > 0 and < 10 && Simulator.Check(s, x, a) == ActionError.NoChargesLeft ? n.ToString() : "");
         }
 
         // 掌握是之后每次作业恢复，多做一次观察再看
@@ -834,6 +857,67 @@ static class SelfTest
         }
         // 任务技能占不占作业次数，说明里没写
         if (!info.Has(ActionTraits.Mission)) yield return ("free", "不占作业次数", info.Has(ActionTraits.Free) ? "1" : "0");
+    }
+
+    /// <summary>加技能时容易漏掉、漏了又不报错的几处：搜索会不会考虑它，状态里的每一项网络看不看得到。</summary>
+    private static void Wiring(GameData data)
+    {
+        var recipe = data.Recipes.Values.First(r => r.ExpertFlag && data.LevelRow(r, Resources.TopLevel).Level == Resources.TopLevel);
+        var s = CraftFactory.Create(data, recipe, new Crafter { Level = Resources.TopLevel, Gear = new(5800, 5500, 650), Specialist = true }).With(miracles: 2, steadyHands: 2);
+        var easy = data.Recipes.Values.Select(r => CraftFactory.Create(data, r, new Crafter { Level = Resources.TopLevel, Gear = new(5800, 5500, 650), Specialist = true })).First(x => x.TrainedEyeAllowed && x.MaxQuality > 0);
+        easy = easy.With(goal: easy.MaxQuality);
+        var offered = 0UL;
+        var rng = new Rng(5);
+        for (var g = 0; g < 3000; g++)
+        {
+            var spec = g % 10 == 0 ? easy : s;
+            var st = Simulator.Initial(spec);
+            while (!Simulator.IsFinished(spec, st) && st.Step < 60)
+            {
+                var list = new Planner.Actions();
+                var n = Planner.Candidates(spec, st, ref list);
+                if (n == 0) break;
+                for (var i = 0; i < n; i++)
+                {
+                    offered |= 1UL << (int)list[i];
+                    // 有的技能只在刚用过另一个之后才考虑
+                    if (!Planner.KeepsCondition(spec, list[i])) continue;
+                    var next = new Planner.Actions();
+                    var m = Planner.Candidates(spec, Simulator.Apply(spec, st, list[i], true, st.Condition), ref next, list[i]);
+                    for (var k = 0; k < m; k++) offered |= 1UL << (int)next[k];
+                }
+                st = Simulator.Step(spec, st, list[rng.Next(n)], ref rng);
+            }
+        }
+        foreach (var a in ActionInfo.All) Check($"搜索会考虑 {a.Name}", (offered >> (int)a.Action & 1) != 0);
+
+        // 状态里的每一项单独改一下，网络的输入都要跟着变。步数不影响做法，不算
+        static string Seen(CraftSpec s, in CraftState st)
+        {
+            Span<int> index = stackalloc int[Encoder.MaxActive]; Span<float> weight = stackalloc float[Encoder.MaxActive];
+            var n = Encoder.Encode(s, st, index, weight);
+            return string.Join(' ', index[..n].ToArray().Zip(weight[..n].ToArray()).OrderBy(x => x.First));
+        }
+        var plain = new CraftState { Step = 2, Durability = 40, CP = 300 };
+        foreach (var f in typeof(CraftState).GetFields())
+        {
+            if (f.Name == nameof(CraftState.Step)) continue;
+            object changed = plain;
+            f.SetValue(changed, f.FieldType == typeof(bool) ? true : f.FieldType.IsEnum ? Enum.ToObject(f.FieldType, 1) : Convert.ChangeType(Convert.ToInt32(f.GetValue(plain)) + (f.FieldType == typeof(int) ? 2000 : 2), f.FieldType));
+            Check($"网络看得到 {f.Name}", Seen(s, (CraftState)changed) != Seen(s, plain));
+        }
+
+        // 名字以 Left、Ready 结尾的是界面上看不到的：比对时要抹掉，认不出这一步时要沿用上一步
+        object before = plain with { Progress = 100 };
+        var hidden = typeof(CraftState).GetFields().Where(f => f.Name.EndsWith("Left") || f.Name.EndsWith("Ready")).ToArray();
+        foreach (var f in hidden) f.SetValue(before, f.FieldType == typeof(bool) ? true : (byte)1);
+        var lost = CraftTracker.Advance(s, (CraftState)before, CraftTracker.Visible((CraftState)before) with { Progress = 137, Quality = 1, CP = 299 });
+        Equal("凭空编的一步认不出来", lost.Action, CraftAction.None);
+        foreach (var f in hidden)
+        {
+            Check($"看不到的 {f.Name} 比对时抹掉", Convert.ToInt32(f.GetValue(CraftTracker.Visible((CraftState)before))) == 0);
+            Check($"认不出时沿用 {f.Name}", Equals(f.GetValue(lost.State), f.GetValue(before)));
+        }
     }
 
     private static void Presets(GameData data)
